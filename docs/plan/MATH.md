@@ -188,6 +188,11 @@ panelu (kartice Simulacija, Izvori i Prikaz). Referenca solvera (`SmokeParams{}`
   prebaci, brži zrak se ne koči), `test_parallel_solver.cpp` (s ventilatorima i izvorima `CpuParallel` =
   `Serial` = referentni korak po fazama).
 
+**D23: konus i meki izvor.** Mlaz se širi: `r(a) = radius + spread * a`, a ciljna brzina se množi s `radius / r(a)`;
+`spread = 0` je cilindar iz D22. Uz `blockedBySolids` ćelija koju čvrsta prepreka zaklanja od ventilatora nije gurana.
+Izvor s `softEdge = s > 0`: puna jačina do `R (1 - s)`, dalje `3t^2 - 2t^3` do nule na R. Oblici i zadane vrijednosti
+su naš izbor (proba), ne iz rada.
+
 ---
 
 ## 4. Advekcija (semi-Lagrangian)

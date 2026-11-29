@@ -172,7 +172,7 @@ Koliki dio razlike otpada na samu površinu prepreke, nije razdvojeno.
 - **Klizanje bez trenja.** Tangencijalna brzina se kopira (kao na zidovima kutije), pa površina ne koči strujanje
   uz sebe.
 - **Jedan par koeficijenata** (σ, φ) vrijedi za sve porozne ćelije u kutiji.
-- **Nepomične prepreke.** Predmet koji se kreće bi tražio ponovnu voxelizaciju i brzinu površine različitu od nule.
+- **Jedna pokretna prepreka** odjednom, bez rotacione brzine (D23, odjeljak 10); ostale su nepomične.
 - **Vrijednosti σ i φ nisu izmjerene ni preuzete iz literature**: to su parametri koje korisnik podešava
   (`TODO(measure)` ako zatreba fizički smisao, npr. propusnost stvarne tkanine).
 
@@ -264,3 +264,30 @@ voxelizacija (radi se jednom, izvan koraka).
   unutrašnjost puni "poplavom" izvana, a ne brojanjem presjeka (odjeljak 2.4).
 - Prepreke se ponovo grade tek kad se pusti miš ili završi izmjena u panelu, ne dok se objekat vuče: na
   0.075 m to traje oko 85 ms (zidovi + 8 komada namještaja, log 2026-11-21).
+
+---
+
+## 10. Pokretna prepreka, prozori i otvoreni zrak (D23)
+
+**Brzina površine.** Nepomičan zid traži da je normalna brzina na površini 0, pa čvrsta ćelija dobija `-u`.
+Površina koja se kreće brzinom U traži da je sredina jednaka U: `(u_cvrsta + u_fluid) / 2 = U`, tj.
+`u_cvrsta = 2U - u_fluid` (samo normalna komponenta; `reflectVelocityIntoSolids`). Unutrašnjost ima brzinu U.
+Pritisak zato gura zrak ispred predmeta i vuče ga iza njega. Za U = 0 formula je stara, bit po bit.
+
+**Vuča u kući** (`HouseScene::AdvanceMove`). Predmet prati miš najviše `m_moveSpeedLimit` (2 m/s, manje od dvije
+ćelije po koraku; izabrano probom), a `U = pomak / dt`. Svaki korak se ponovo voxelizira samo taj predmet (voxelizer
+radi samo u njegovom okviru), ostalo je zapamćeno. Ćelije koje predmet oslobodi dobijaju prosjek susjeda i brzinu
+predmeta (`fillUncoveredCells`), inače bi iza njega ostala rupa. Dim u ćelijama koje predmet zauzme se gubi.
+
+**Cijena.** Gruba provjera (PC-2, nije unos u PERF_LOG): oko 10 ms po koraku dok se vuče, od toga ispod 1 ms
+voxelizacija, ostalo `setObstacles`. Nisu pomogli: preskakanje unutrašnjih ćelija i rezervisanje lista (i dalje 9 do 12 ms).
+
+**Prozori.** Kutija solvera je kuća i još 1.2 m zraka sa sve četiri strane (oko 1.5 puta više ćelija). Vanjski zidovi
+su prepreke s rupama. Dalje od 0.65 m od unutrašnje strane zida su `Outflow` ćelije: zrak prolazi, dim i toplota se
+gase, `x *= 1 / (1 + dt * rate)`. Kutija ostaje zatvorena, pa se projekcija ne mijenja: zrak izlazi i ulazi kroz
+prozore. Zatvoren prozor je staklo debelo kao zid; tanje (2 do 3 ćelije) povratni trag advekcije preskoči.
+
+**Ograničenja.** Na 7.5 cm trag slijedi grubi oblik predmeta (noge stolice su jedna do dvije ćelije). Vrh kutije je
+na visini plafona, pa se dim vani ne diže iznad 3 m. Vrijednosti 0.65 m i 3 1/s su izabrane probom.
+
+Testovi: `Solver/tests/test_d23.cpp`.
