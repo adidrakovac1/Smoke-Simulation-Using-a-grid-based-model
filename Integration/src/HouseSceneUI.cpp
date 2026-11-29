@@ -79,6 +79,8 @@ void HouseScene::DrawPanel() {
         m_showCeiling = false;
         SetHouseItemVisible(m_ceiling.item, false);
     }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Prozori otvoreni", &m_windowsOpen)) m_obstaclesDirty = true;
     ImGui::TextDisabled("Lijevi klik: odaberi i vuci. R: okreni 90. Delete: ukloni.");
     ImGui::TextDisabled("Desni klik + WASD: kamera (Space/Ctrl gore/dolje).");
     if (!m_message.empty()) ImGui::TextWrapped("%s", m_message.c_str());
@@ -100,6 +102,7 @@ void HouseScene::DrawPanel() {
             DrawSimulationParams(m_solver->params());
             ImGui::SeparatorText("Prepreke");
             ImGui::TextWrapped("%s", m_obstacleMessage.c_str());
+            if (m_moveMs > 0.0) ImGui::Text("Prepreke pri vuci: %.1f ms po koraku", m_moveMs);
             DrawStepTimings(*m_solver, m_state.uploadMs);
             ImGui::EndTabItem();
         }
@@ -151,6 +154,8 @@ void HouseScene::DrawFurnitureTab() {
     }
     ImGui::TextDisabled("Vlastiti .obj se ucitava u metrima, kako je u fajlu.");
 
+    ImGui::SliderFloat("Brzina vuce (m/s)", &m_moveSpeedLimit, 0.5f, 6.0f, "%.1f");
+    ImGui::TextDisabled("Predmet koji vuces gura dim pred sobom i ostavlja trag.");
     ImGui::SeparatorText("Postavljeno");
     for (int i = 0; i < static_cast<int>(m_objects.size()); ++i) {
         const SceneObject& object = *m_objects[static_cast<std::size_t>(i)];
@@ -175,6 +180,7 @@ void HouseScene::DrawSourcesTab() {
     if (ImGui::Button("Dodaj izvor"))
         AddSceneObject(SceneObjectKind::Source, HouseAsset("source_marker.obj"), "Izvor", m_newPosition + glm::vec3(0, 0.25f, 0));
     ImGui::EndDisabled();
+    ImGui::TextDisabled("Kugla izvora se vidi samo dok je izvor odabran.");
     ImGui::TextDisabled("Prvi izvor se ne uklanja, ali se moze iskljuciti.");
 
     int number = 0, removeIndex = -1;
@@ -194,6 +200,7 @@ void HouseScene::DrawSourcesTab() {
         }
         if (ImGui::DragFloat3("Pozicija (m)", &object.position.x, 0.02f, -6.0f, 6.0f, "%.2f")) SyncRenderItem(object);
         if (ImGui::SliderFloat("Radijus (m)", &object.source.radius, 0.05f, 1.0f, "%.2f")) SyncRenderItem(object);
+        ImGui::SliderFloat("Meki rub", &object.source.softEdge, 0.0f, 1.0f, "%.2f");
         ImGui::SliderFloat("Gustina/s", &object.source.densityRate, 0.0f, 50.0f, "%.1f");
         ImGui::SliderFloat("Temperatura/s", &object.source.temperatureRate, 0.0f, 50.0f, "%.1f");
         ImGui::Separator();
@@ -211,7 +218,8 @@ void HouseScene::DrawFansTab() {
         AddSceneObject(SceneObjectKind::Fan, HouseAsset("fan.obj"), "Ventilator", {m_newPosition.x, 0.0f, m_newPosition.z});
     ImGui::EndDisabled();
     ImGui::Checkbox("Prikazi domet", &m_showFanReach);
-    ImGui::TextDisabled("Ventilator tjera zrak u cilindru ispred sebe na zadanu brzinu duz ose (slabi s udaljenoscu).");
+    ImGui::TextWrapped("Plavi konus je mlaz: zrak u njemu se tjera na zadanu brzinu, sve slabije s udaljenoscu. "
+                       "Kroz zid ne puse. Za dim u drugu sobu: usmjeri ga prema vratima.");
 
     int number = 0, removeIndex = -1;
     for (int i = 0; i < static_cast<int>(m_objects.size()); ++i) {
@@ -238,6 +246,8 @@ void HouseScene::DrawFansTab() {
         }
         if (done && object.fan.solid) m_obstaclesDirty = true;
         ImGui::SliderFloat("Radijus (m)", &object.fan.radius, 0.05f, 1.5f, "%.2f");
+        if (ImGui::Button("Usmjeri prema vratima")) AimFanAtDoor(object);
+        ImGui::SliderFloat("Sirenje mlaza", &object.fan.spread, 0.0f, 0.6f, "%.2f");
         ImGui::SliderFloat("Domet (m)", &object.fan.reach, 0.2f, 12.0f, "%.1f");
         ImGui::SliderFloat("Brzina zraka (m/s)", &object.fan.speed, 0.0f, 8.0f, "%.1f");
         ImGui::SliderFloat("Odziv (1/s)", &object.fan.response, 0.5f, 20.0f, "%.1f");

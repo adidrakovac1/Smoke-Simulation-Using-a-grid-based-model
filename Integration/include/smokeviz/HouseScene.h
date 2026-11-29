@@ -8,6 +8,7 @@
 
 #include "scene/Scene.h"
 #include "smoke/GridSize.h"
+#include "smoke/Obstacles.h"
 
 #include <glm/glm.hpp>
 
@@ -27,15 +28,16 @@ class SmokeSolver;
 namespace smokeviz {
 
 /// The house scene (decision D22): a house the camera can walk through, furniture placed with the mouse,
-/// 1 to 8 smoke sources and 0 to 8 fans, all inside ONE solver box that is exactly the inside of the house.
+/// 1 to 8 smoke sources and 0 to 8 fans, all inside ONE solver box: the house and a strip of open air around it.
 ///
 ///   Setup          loads the generated meshes (tools/make_house_meshes.py), the solver, lights and camera
 ///   OnUpdate       mouse picking and dragging, keys, one simulation step (D17), obstacles rebuilt when needed
 ///   OnPostRender   uploads the density and draws the smoke, then the overlays (selection, fan reach, porous)
 ///   OnGlobalSmokeUI  the panel (HouseSceneUI.cpp), shown from the renderer's Smoke menu (D21)
 ///
-/// The walls of the solver box are the outer walls of the house (they are solid in the solver anyway); the
-/// inner walls, the furniture and (optionally) the fans are voxelized into one smoke::ObstacleGrid.
+/// The walls (with their windows), the furniture and (optionally) the fans are voxelized into one
+/// smoke::ObstacleGrid. D23: in the open air the smoke fades (Outflow cells), and a dragged object is a moving
+/// obstacle: it follows the mouse at a limited speed and the air at its surface moves with it.
 class HouseScene : public Scene {
 public:
     HouseScene();
@@ -71,6 +73,12 @@ private:
     // ── Simulation ──
     void ApplyResolution(int choice);
     void RebuildObstacles();
+    void BuildObstacleGrid(smoke::ObstacleGrid& grid, int skip) const;  // everything except object `skip` (-1: all)
+    void VoxelizeObject(const SceneObject& object, bool moving, smoke::ObstacleGrid& grid) const;
+    void StartMove(int index);
+    void AdvanceMove();
+    void LogRooms() const;
+    void AimFanAtDoor(SceneObject& fan);
     void SyncSolverParams();
     [[nodiscard]] float CellSize() const;
 
@@ -79,7 +87,7 @@ private:
     void ClampToHouse(SceneObject& object) const;
 
     // ── Drawing ──
-    void BuildFanRegionMesh();
+    static std::shared_ptr<Mesh> BuildFanRegionMesh(const FanSettings& fan);
     void DrawOverlays();
 
     // ── Panel (HouseSceneUI.cpp) ──
@@ -117,13 +125,23 @@ private:
     // One colour per generated furniture model, by file name (e.g. "sofa.obj"); others use m_furnitureMaterial.
     std::vector<std::pair<std::string, std::unique_ptr<MaterialInstance>>> m_modelMaterials;
     std::unique_ptr<ShaderProgram> m_overlayShader;  // overlay_mesh.vert + obstacle_mesh.frag
-    std::shared_ptr<Mesh>          m_fanRegionMesh;  // unit cylinder along +x, for the fan reach
 
     // Mouse picking
     int       m_selected = -1;
     bool      m_leftWasDown = false;  // left button in the previous frame (GLFW), for the press edge
     bool      m_dragging = false;
     bool      m_dragMoved = false;
+    // D23: the object on its way to m_moveTarget (-1 = none) and the obstacles without it.
+    int                 m_moving = -1;
+    glm::vec3           m_moveTarget{0.0f};
+    float               m_moveSpeedLimit = 2.0f;  // m/s of simulated time: under two cells per step
+    smoke::ObstacleGrid m_restGrid;
+    bool                m_windowsOpen = true;
+    int                 m_demoMove = 0;  // SMOKE_HOUSE_MOVE: frame at which the demo move starts, 0 = none
+    int                 m_frame = 0;
+    bool                m_logRooms = false;
+    bool                m_solverMoving = false;  // the solver's obstacles still have a velocity
+    double              m_moveMs = 0.0;
     glm::vec2 m_dragOffset{0.0f};  // object position - grab point, in x and z
     float     m_dragHeight = 0.0f;
 

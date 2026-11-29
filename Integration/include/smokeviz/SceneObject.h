@@ -20,13 +20,15 @@ struct SourceSettings {
     float radius          = 0.25f;  ///< sphere radius in metres (2.5 cells on the coarsest grid)
     float densityRate     = 25.0f;  ///< denser than smoke::SmokeSource (10): chosen on screenshots of the house (D22)
     float temperatureRate = 10.0f;  ///< same as smoke::SmokeSource
+    float softEdge        = 0.7f;   ///< soft rim, fraction of the radius (D23, chosen visually)
     bool  enabled         = true;
 };
 
 /// A fan in metres (HouseScene turns it into smoke::SmokeFan; see SmokeParams.h for the force).
 struct FanSettings {
-    float radius   = 0.30f;  ///< radius of the pushed cylinder, metres
-    float reach    = 3.00f;  ///< length of the cylinder, metres
+    float radius   = 0.30f;  ///< radius of the jet at the fan, metres
+    float reach    = 6.00f;  ///< length of the jet, metres
+    float spread   = 0.20f;  ///< widening of the jet per metre (D23; chosen visually, 0 = cylinder)
     float speed    = 3.0f;   ///< target air speed at the face, m/s (a household fan blows a few m/s)
     float response = 4.0f;   ///< 1/s, how fast the air in front of it reaches that speed (chosen visually, D22)
     bool  enabled  = true;
@@ -60,6 +62,8 @@ public:
     int       mode         = 0;  ///< furniture: 0 = solid, 1 = shell, 2 = porous (smoke::ObstacleMode)
     SourceSettings source;
     FanSettings    fan;
+    std::shared_ptr<Mesh> regionMesh;         ///< fans: the drawn jet, for the shape below (D23)
+    glm::vec3             regionShape{0.0f};  ///< radius, reach, spread of regionMesh
     long long      item = -1;    ///< index of its RenderItem in the scene, -1 = not added yet
 
     /// The transform built from position, yaw, pitch and scale (M = T * R * S, the Renderer's order).

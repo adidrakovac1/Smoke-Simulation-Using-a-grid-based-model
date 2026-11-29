@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -29,13 +30,23 @@ namespace smokeviz {
 
 namespace {
 
-// The inside of the house = the solver box, in metres (the same numbers as tools/make_house_meshes.py).
+// The inside of the house, in metres (the same numbers as tools/make_house_meshes.py), and the solver box: the
+// house plus a strip of open air on the four sides (D23). 1.2 m is a whole number of cells for every cell size.
 constexpr glm::vec3 kHouseMin{-6.0f, 0.0f, -4.5f};
 constexpr glm::vec3 kHouseSize{12.0f, 3.0f, 9.0f};
+constexpr float     kOutside = 1.2f;
+constexpr glm::vec3 kBoxMin{kHouseMin.x - kOutside, kHouseMin.y, kHouseMin.z - kOutside};
+constexpr glm::vec3 kBoxSize{kHouseSize.x + 2.0f * kOutside, kHouseSize.y, kHouseSize.z + 2.0f * kOutside};
+// The smoke fades from kClearAir metres outside the inner face of the outer wall to the edge of the box, so that
+// a plume is first seen leaving the window. Both values are chosen visually.
+constexpr float kClearAir    = 0.65f;
+constexpr float kOutflowRate = 3.0f;
+// Middle of every doorway at fan height (tools/make_house_meshes.py, house()).
+constexpr glm::vec3 kDoors[] = {{-3.1f, 1.1f, 0.5f}, {3.3f, 1.1f, 0.5f}, {1.0f, 1.1f, -1.8f}};
 
 // Cell sizes offered in the panel (metres). They divide the house exactly, so the cells stay cubes, which the
-// solver assumes (h = 1 in cell units, decision D4): 0.10 -> 120 x 30 x 90, 0.075 -> 160 x 40 x 120,
-// 0.06 -> 200 x 50 x 150. Default: 0.075 (index 1, HouseScene.h). Rough check on PC-2 (2026-11-21, one session,
+// solver assumes (h = 1 in cell units, decision D4): 0.10 -> 144 x 30 x 114, 0.075 -> 192 x 40 x 152,
+// 0.06 -> 240 x 50 x 190 (the FPS below are from before D23, without the open air). Default: 0.075 (index 1, HouseScene.h). Rough check on PC-2 (2026-11-21, one session,
 // 15 rounds, median; docs/plan/ARCHITECTURE.md section 6, D22): a step on 0.075 is 2.7x and on 0.06 5.6x the
 // step on 0.10; with 0.075 the app ran at about 68 FPS, 0.06 does not fit into a 60 FPS frame.
 constexpr float       kCellSizes[]   = {0.10f, 0.075f, 0.06f};
@@ -50,8 +61,8 @@ const char* ShaderDir() { return SMOKE_SHADER_DIR; }
 std::string HouseAsset(const std::string& file) { return std::string(SMOKE_ASSET_DIR) + "/house/" + file; }
 
 smoke::GridSize GridFor(float cell) {
-    return {static_cast<int>(std::lround(kHouseSize.x / cell)), static_cast<int>(std::lround(kHouseSize.y / cell)),
-            static_cast<int>(std::lround(kHouseSize.z / cell))};
+    return {static_cast<int>(std::lround(kBoxSize.x / cell)), static_cast<int>(std::lround(kBoxSize.y / cell)),
+            static_cast<int>(std::lround(kBoxSize.z / cell))};
 }
 
 } // namespace
@@ -76,19 +87,21 @@ bool HouseScene::Setup() {
     // stronger buoyancy. The solver works in cell units (D4) and the house is 160 cells long, so with the 64^3
     // buoyancy the smoke needs long to fill it. Everything stays editable in the panel.
     // Light grey smoke with strong self-shadowing: the lit top is bright and the core is darker, so the smoke has
-    // structure and stands out both in front of light and of coloured walls. 192 steps: the house is 12 m long,
-    // 96 steps would sample it every ~12 cm, coarser than the 7.5 cm cells.
+    // structure and stands out both in front of light and of coloured walls. 224 steps: the box is 14.4 m long,
+    // 96 steps would sample it every 15 cm, coarser than the 7.5 cm cells.
     m_view.smokeColor     = {0.80f, 0.80f, 0.82f};
     m_view.absorption     = 10.0f;
     m_view.ambient        = 0.30f;
     m_view.lightIntensity = 1.0f;
     m_view.shadowStrength = 1.6f;
     m_view.lightSteps     = 8;
-    m_view.steps          = 192;
-    m_solver->params().buoyancyBeta = 6.0f;
-    // dt = 1/30 s instead of 1/60 s: still one step per frame (D17), but each frame advances the simulation twice
-    // as far, so the smoke fills the house twice as fast (semi-Lagrangian advection stays stable; MATH.md 4).
-    m_solver->params().dt = 1.0f / 30.0f;
+    m_view.steps          = 224;
+    // D23: beta 6 -> 30 and dt 1/30 -> 1/15, measured with SMOKE_HOUSE_LOG: at frame 900 about 10x as much smoke
+    // has reached the kitchen (394 -> 4118). More pressure iterations (6 -> 40) did not help.
+    m_solver->params().buoyancyBeta = 30.0f;
+    // dt = 1/15 s instead of 1/60 s: still one step per frame (D17), but each frame advances the simulation four
+    // times as far (semi-Lagrangian advection stays stable; MATH.md 4).
+    m_solver->params().dt = 1.0f / 15.0f;
 
     if (!m_volumePass.Init(ShaderDir()) || !m_outline.Init(ShaderDir())) {
         spdlog::error("[HouseScene] smoke shaders failed to load");
@@ -99,7 +112,6 @@ bool HouseScene::Setup() {
     if (!m_overlayShader->IsValid()) spdlog::warn("[HouseScene] overlay shader failed; sources and fan reach not drawn");
 
     if (!LoadHouse()) return false;
-    BuildFanRegionMesh();
     SetupLights();
     SetupCamera(false);
     PlaceDefaultLayout();
@@ -111,6 +123,14 @@ bool HouseScene::Setup() {
 // Unattended checks (with SMOKE_SCENE_SHOT_INDEX / _FILE / _FRAMES in main.cpp):
 //   SMOKE_HOUSE_VIEW=above   camera above the house, ceiling hidden
 //   SMOKE_HOUSE_FAN=1        one fan in the living room, blowing towards the kitchen
+//   SMOKE_HOUSE_MOVE=N       from frame N the wardrobe is moved through the smoke of the living room (D23)
+//   SMOKE_HOUSE_MOVE_CHAIR=1 a chair instead of the wardrobe
+//   SMOKE_HOUSE_NEAR=1       camera close to the default source
+//   SMOKE_HOUSE_CLOSED=1     windows closed
+//   SMOKE_HOUSE_BETA=X       buoyancy beta;  SMOKE_HOUSE_SOURCE=x,z  place of the first source
+//   SMOKE_HOUSE_DT=X         time step in seconds
+//   SMOKE_HOUSE_ITER=K       pressure iterations
+//   SMOKE_HOUSE_LOG=1        every 100 frames: how much smoke is in every room and outside
 //   SMOKE_HOUSE_CELL=0|1|2   cell size (index into kCellSizes)
 void HouseScene::ReadDemoSettings() {
     if (const char* cell = std::getenv("SMOKE_HOUSE_CELL")) {
@@ -124,6 +144,27 @@ void HouseScene::ReadDemoSettings() {
     }
     if (std::getenv("SMOKE_HOUSE_FAN") != nullptr)
         AddSceneObject(SceneObjectKind::Fan, HouseAsset("fan.obj"), "Ventilator", {-2.4f, 0.0f, -3.0f});
+    if (const char* move = std::getenv("SMOKE_HOUSE_MOVE")) m_demoMove = std::max(1, std::atoi(move));
+    if (const char* beta = std::getenv("SMOKE_HOUSE_BETA"))
+        m_solver->params().buoyancyBeta = static_cast<float>(std::atof(beta));
+    if (const char* k = std::getenv("SMOKE_HOUSE_ITER")) m_solver->params().jacobiIterations = std::atoi(k);
+    if (const char* dt = std::getenv("SMOKE_HOUSE_DT")) m_solver->params().dt = static_cast<float>(std::atof(dt));
+    if (const char* at = std::getenv("SMOKE_HOUSE_SOURCE")) {  // "x,z" of the first source
+        for (auto& object : m_objects)
+            if (object->Kind() == SceneObjectKind::Source) {
+                std::sscanf(at, "%f,%f", &object->position.x, &object->position.z);
+                break;
+            }
+    }
+    m_logRooms = std::getenv("SMOKE_HOUSE_LOG") != nullptr;
+    if (std::getenv("SMOKE_HOUSE_NEAR") != nullptr) {
+        Camera camera = GetCamera();
+        camera.SetPosition({-1.6f, 1.8f, 0.1f});
+        camera.SetOrientation(-82.0f, -22.0f);
+        SetCamera(camera);
+        m_cameraAnchor = camera.GetPosition();
+    }
+    if (std::getenv("SMOKE_HOUSE_CLOSED") != nullptr) m_windowsOpen = false;
     m_selected = -1;
 }
 
@@ -325,6 +366,7 @@ void HouseScene::RemoveSceneObject(int index) {
     if (m_selected == index) m_selected = -1;
     else if (m_selected > index) --m_selected;
     m_dragging       = false;
+    m_moving         = -1;
     m_obstaclesDirty = true;
 }
 
@@ -362,10 +404,11 @@ const MaterialInstance* HouseScene::MaterialFor(const SceneObject& object) const
 
 // ─── Simulation ──────────────────────────────────────────────────────────────
 
-float HouseScene::CellSize() const { return kHouseSize.x / static_cast<float>(m_solver->gridSize().nx); }
+float HouseScene::CellSize() const { return kBoxSize.x / static_cast<float>(m_solver->gridSize().nx); }
 
 void HouseScene::ApplyResolution(int choice) {
     m_resolution = std::clamp(choice, 0, kCellSizeCount - 1);
+    m_moving = -1;  // m_restGrid has the old size
     m_solver->resize(GridFor(kCellSizes[m_resolution]));  // also drops the obstacles: rebuilt below
     m_densityDirty   = true;
     m_obstaclesDirty = true;
@@ -373,40 +416,123 @@ void HouseScene::ApplyResolution(int choice) {
     spdlog::info("[HouseScene] grid {}x{}x{} ({} m cells)", g.nx, g.ny, g.nz, kCellSizes[m_resolution]);
 }
 
-// Inner walls, furniture and solid fans -> one ObstacleGrid (voxelize adds to what the grid already holds,
-// Obstacles.h). Called when something that the smoke collides with has changed, never while dragging.
-void HouseScene::RebuildObstacles() {
-    const auto      start = std::chrono::steady_clock::now();
-    smoke::ObstacleGrid grid(m_solver->gridSize());
-
-    smoke::VoxelizeOptions solid;
-    smoke::voxelize(m_innerWalls.BoxMesh(kHouseMin, kHouseSize), solid, grid);
-    int pieces = 0;
-    for (const auto& object : m_objects) {
-        smoke::VoxelizeOptions options;
-        if (object->Kind() == SceneObjectKind::Furniture) {
-            options.mode = object->mode == 2   ? smoke::ObstacleMode::Porous
-                           : object->mode == 1 ? smoke::ObstacleMode::Shell
-                                               : smoke::ObstacleMode::Solid;
-            // A shell must be at least two cells thick, or pressure leaks through it (OBSTACLES.md, section 5).
-            if (options.mode == smoke::ObstacleMode::Shell) options.shellHalfThickness = 1.0f;
-        } else if (!(object->Kind() == SceneObjectKind::Fan && object->fan.solid)) {
-            continue;  // sources never, fans only when their body is an obstacle
+// Walls, closed windows, furniture and solid fans -> one ObstacleGrid (voxelize adds to what the grid already
+// holds, Obstacles.h), plus the Outflow cells of the open air (D23).
+void HouseScene::BuildObstacleGrid(smoke::ObstacleGrid& grid, int skip) const {
+    grid.resize(m_solver->gridSize());
+    const smoke::GridSize g = grid.size();
+    const float           h = CellSize();
+    for (int k = 1; k <= g.nz; ++k)
+        for (int i = 1; i <= g.nx; ++i) {
+            const float x = kBoxMin.x + (static_cast<float>(i) - 0.5f) * h;
+            const float z = kBoxMin.z + (static_cast<float>(k) - 0.5f) * h;
+            const float outside = std::max({kHouseMin.x - x, x - (kHouseMin.x + kHouseSize.x), kHouseMin.z - z,
+                                            z - (kHouseMin.z + kHouseSize.z)});
+            if (outside < kClearAir) continue;
+            for (int j = 1; j <= g.ny; ++j) grid.set(i, j, k, smoke::CellType::Outflow);
         }
-        smoke::voxelize(object->BoxMesh(kHouseMin, kHouseSize), options, grid);
-        ++pieces;
+    grid.outflowRate = kOutflowRate;
+
+    const smoke::VoxelizeOptions solid;
+    smoke::voxelize(m_innerWalls.BoxMesh(kBoxMin, kBoxSize), solid, grid);
+    smoke::voxelize(m_shell.BoxMesh(kBoxMin, kBoxSize), solid, grid);
+    if (!m_windowsOpen) {
+        smoke::VoxelizeOptions pane;
+        // As thick as the wall (0.25 m): the back-trace of the advection may jump over a pane of two cells.
+        pane.shellHalfThickness = std::max(1.0f, 0.125f / CellSize());
+        smoke::voxelize(m_glass.BoxMesh(kBoxMin, kBoxSize), pane, grid);
     }
+    for (int i = 0; i < static_cast<int>(m_objects.size()); ++i)
+        if (i != skip) VoxelizeObject(*m_objects[static_cast<std::size_t>(i)], false, grid);
     grid.porousDrag          = m_porousDrag;
     grid.porousDensityFilter = m_porousFilter;
+}
+
+void HouseScene::VoxelizeObject(const SceneObject& object, bool moving, smoke::ObstacleGrid& grid) const {
+    smoke::VoxelizeOptions options;
+    options.moving = moving;
+    if (object.Kind() == SceneObjectKind::Furniture) {
+        options.mode = object.mode == 2   ? smoke::ObstacleMode::Porous
+                       : object.mode == 1 ? smoke::ObstacleMode::Shell
+                                          : smoke::ObstacleMode::Solid;
+        // A shell must be at least two cells thick, or pressure leaks through it (OBSTACLES.md, section 5).
+        if (options.mode == smoke::ObstacleMode::Shell) options.shellHalfThickness = 1.0f;
+    } else if (!(object.Kind() == SceneObjectKind::Fan && object.fan.solid)) {
+        return;  // sources never, fans only when their body is an obstacle
+    }
+    smoke::voxelize(object.BoxMesh(kBoxMin, kBoxSize), options, grid);
+}
+
+void HouseScene::RebuildObstacles() {
+    const auto          start = std::chrono::steady_clock::now();
+    smoke::ObstacleGrid grid;
+    BuildObstacleGrid(grid, -1);
     m_solver->setObstacles(grid);
     m_obstaclesDirty = false;
 
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    m_obstacleMessage = "Prepreke: zidovi + " + std::to_string(pieces) + " objekata; celija cvrstih " +
-                        std::to_string(grid.count(smoke::CellType::Solid)) + ", poroznih " +
-                        std::to_string(grid.count(smoke::CellType::Porous)) + " (" + std::to_string(static_cast<int>(ms)) +
-                        " ms)";
+    m_obstacleMessage = "Prepreke: celija cvrstih " + std::to_string(grid.count(smoke::CellType::Solid)) +
+                        ", poroznih " + std::to_string(grid.count(smoke::CellType::Porous)) + " (" +
+                        std::to_string(static_cast<int>(ms)) + " ms)";
     spdlog::info("[HouseScene] {}", m_obstacleMessage);
+}
+
+// D23: from now on the object is a moving obstacle. Everything else is voxelized once and kept.
+void HouseScene::StartMove(int index) {
+    m_moving     = index;
+    m_moveTarget = m_objects[static_cast<std::size_t>(index)]->position;
+    BuildObstacleGrid(m_restGrid, index);
+}
+
+// One step of the move, before the simulation step: the object goes towards the target, at most m_moveSpeedLimit,
+// and the solver gets its new cells and its velocity. The velocity is the real displacement divided by dt, so the
+// air at its surface moves exactly as far as the object does. Kept on until the target is reached, also after the
+// mouse button is released; then the obstacles are rebuilt once without a velocity.
+void HouseScene::AdvanceMove() {
+    const auto      start  = std::chrono::steady_clock::now();
+    SceneObject&    object = *m_objects[static_cast<std::size_t>(m_moving)];
+    const float     dt     = m_solver->params().dt;
+    const glm::vec3 before = object.position;
+    glm::vec3       delta  = m_moveTarget - before;
+    const float     length = glm::length(delta);
+    if (length < 1.0e-4f || dt <= 0.0f) {
+        m_moving = m_dragging ? m_moving : -1;
+        if (m_obstaclesDirty || m_solverMoving) RebuildObstacles();
+        m_solverMoving = false;
+        return;
+    }
+    const float limit = m_moveSpeedLimit * dt;
+    if (length > limit) delta *= limit / length;
+    object.position = before + delta;
+    SyncRenderItem(object);
+
+    smoke::ObstacleGrid grid = m_restGrid;
+    for (int c = 0; c < 3; ++c) grid.bodyVelocity[c] = delta[c] / (dt * CellSize());  // m/s -> cells/s (D4)
+    VoxelizeObject(object, true, grid);
+    const double gridMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    m_solver->setObstacles(grid);
+    m_solverMoving = true;
+    m_moveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    if (m_demoMove > 0 && m_frame % 20 == 0) spdlog::info("[HouseScene] move step: obstacles in {:.2f} ms (cells {:.2f})", m_moveMs, gridMs);
+}
+
+// D23: turns the fan to the nearest doorway.
+void HouseScene::AimFanAtDoor(SceneObject& fan) {
+    glm::vec3 best{0.0f};
+    float     bestDistance = 1.0e30f;
+    for (const glm::vec3& door : kDoors) {
+        const glm::vec2 d{door.x - fan.position.x, door.z - fan.position.z};
+        if (glm::length(d) < bestDistance) {
+            bestDistance = glm::length(d);
+            best         = door;
+        }
+    }
+    // Yaw turns +x towards -z (rotation around +y).
+    fan.yawDegrees   = glm::degrees(std::atan2(-(best.z - fan.position.z), best.x - fan.position.x));
+    fan.pitchDegrees = 0.0f;
+    ClampToHouse(fan);
+    SyncRenderItem(fan);
+    if (fan.fan.solid) m_obstaclesDirty = true;
 }
 
 // Sources and fans live in metres in the scene; the solver wants them relative to the box (SmokeParams.h).
@@ -418,19 +544,20 @@ void HouseScene::SyncSolverParams() {
     int sources = 0, fans = 0;
     for (const auto& object : m_objects) {
         if (object->Kind() == SceneObjectKind::Source && sources < kMaxSources) {
-            const glm::vec3   rel = (object->position - kHouseMin) / kHouseSize;
+            const glm::vec3   rel = (object->position - kBoxMin) / kBoxSize;
             smoke::SmokeSource src;
             src.x = rel.x;
             src.y = rel.y;
             src.z = rel.z;
-            src.radius          = object->source.enabled ? object->source.radius / kHouseSize.x : 0.0f;
+            src.radius          = object->source.enabled ? object->source.radius / kBoxSize.x : 0.0f;
+            src.softEdge        = object->source.softEdge;
             src.densityRate     = object->source.densityRate;
             src.temperatureRate = object->source.temperatureRate;
             if (sources == 0) p.source = src;
             else p.extraSources[static_cast<std::size_t>(sources - 1)] = src;
             ++sources;
         } else if (object->Kind() == SceneObjectKind::Fan && fans < kMaxFans) {
-            const glm::vec3 rel = (object->LocalToWorld(kFanFaceOffset) - kHouseMin) / kHouseSize;
+            const glm::vec3 rel = (object->LocalToWorld(kFanFaceOffset) - kBoxMin) / kBoxSize;
             const glm::vec3 dir = object->DirectionToWorld({1.0f, 0.0f, 0.0f});
             smoke::SmokeFan fan;
             fan.x = rel.x;
@@ -439,8 +566,10 @@ void HouseScene::SyncSolverParams() {
             fan.dirX = dir.x;
             fan.dirY = dir.y;
             fan.dirZ = dir.z;
-            fan.radius   = object->fan.radius / kHouseSize.x;
-            fan.reach    = object->fan.reach / kHouseSize.x;
+            fan.radius   = object->fan.radius / kBoxSize.x;
+            fan.reach    = object->fan.reach / kBoxSize.x;
+            fan.spread   = object->fan.spread;
+            fan.blockedBySolids = true;  // D23: no blowing through walls
             fan.speed    = object->fan.enabled ? object->fan.speed / h : 0.0f;
             fan.response = object->fan.response;
             p.fans[static_cast<std::size_t>(fans)] = fan;
@@ -540,14 +669,22 @@ void HouseScene::HandleMouse(IInputProvider& input) {
                 object.position.x = hit.x + m_dragOffset.x;
                 object.position.z = hit.z + m_dragOffset.y;
                 ClampToHouse(object);
-                if (object.position != before) {
-                    m_dragMoved = true;
+                if (object.position != before) m_dragMoved = true;
+                // D23: what the smoke collides with follows the mouse at a limited speed (AdvanceMove), so that it
+                // pushes the smoke instead of jumping over it. Everything else, and a paused scene, moves at once.
+                if (AffectsObstacles(object) && m_state.enabled && !m_state.paused) {
+                    const glm::vec3 target = object.position;
+                    object.position        = before;
+                    if (m_moving != m_selected && target != before) StartMove(m_selected);
+                    m_moveTarget = target;
+                } else {
+                    if (m_moving == m_selected) m_moving = -1;
                     SyncRenderItem(object);
                 }
             }
         } else {
             m_dragging = false;
-            if (m_dragMoved && AffectsObstacles(*m_objects[static_cast<std::size_t>(m_selected)]))
+            if (m_dragMoved && m_moving < 0 && AffectsObstacles(*m_objects[static_cast<std::size_t>(m_selected)]))
                 m_obstaclesDirty = true;
         }
     }
@@ -579,13 +716,45 @@ void HouseScene::OnUpdate(float deltaTime, IInputProvider& input) {
         m_screenshotCountdown = 2;
     }
 
-    if (m_obstaclesDirty && !m_dragging) RebuildObstacles();
+    ++m_frame;
+    if (m_demoMove > 0 && m_frame == m_demoMove) {  // SMOKE_HOUSE_MOVE
+        const bool chair = std::getenv("SMOKE_HOUSE_MOVE_CHAIR") != nullptr;
+        for (int i = 0; i < static_cast<int>(m_objects.size()); ++i)
+            if (m_objects[static_cast<std::size_t>(i)]->Name() == (chair ? "Stolica" : "Ormar")) {
+                SceneObject& object = *m_objects[static_cast<std::size_t>(i)];
+                object.position     = {-4.6f, 0.0f, -2.7f};
+                SyncRenderItem(object);
+                StartMove(i);
+                m_moveTarget = {-0.2f, 0.0f, -2.7f};
+                break;
+            }
+    }
+    const bool running = m_state.enabled && !m_state.paused;
+    if (m_obstaclesDirty && m_moving < 0 && !m_dragging) RebuildObstacles();
+    if (m_moving >= 0 && running) AdvanceMove();
     SyncSolverParams();
     // One step per frame with the solver's own dt (decision D17), as in SmokeScene.
     if (m_state.enabled && !m_state.paused) {
         m_solver->step();
         m_densityDirty = true;
+        if (m_logRooms && m_frame % 100 == 0) LogRooms();
     }
+}
+
+// SMOKE_HOUSE_LOG: the sum of the density in every room and outside, so that the spread is measured, not guessed.
+void HouseScene::LogRooms() const {
+    const smoke::DensityView v = m_solver->density();
+    const float              h = CellSize();
+    double sum[5] = {};  // living room, kitchen, bedroom, study, outside
+    for (int k = 0; k < v.nz; ++k)
+        for (int i = 0; i < v.nx; ++i) {
+            const float x = kBoxMin.x + (static_cast<float>(i) + 0.5f) * h, z = kBoxMin.z + (static_cast<float>(k) + 0.5f) * h;
+            const bool  in = x > kHouseMin.x && x < kHouseMin.x + kHouseSize.x && z > kHouseMin.z && z < kHouseMin.z + kHouseSize.z;
+            const int   room = !in ? 4 : z < 0.5f ? (x < 1.0f ? 0 : 1) : (x < 0.0f ? 2 : 3);
+            for (int j = 0; j < v.ny; ++j) sum[room] += v.origin[i + v.strideJ * j + v.strideK * k];
+        }
+    spdlog::info("[HouseScene] frame {}: living {:.0f} kitchen {:.0f} bedroom {:.0f} study {:.0f} outside {:.0f}", m_frame,
+                 sum[0], sum[1], sum[2], sum[3], sum[4]);
 }
 
 void HouseScene::OnPostRender() {
@@ -599,33 +768,35 @@ void HouseScene::OnPostRender() {
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             m_densityDirty = false;
         }
-        m_volumePass.Draw(GetCamera(), m_densityTexture, kHouseMin, kHouseSize, m_view, -m_lightDirection, m_lightColor);
+        m_volumePass.Draw(GetCamera(), m_densityTexture, kBoxMin, kBoxSize, m_view, -m_lightDirection, m_lightColor);
     }
-    if (m_state.showOutline) m_outline.Draw(GetCamera(), kHouseMin, kHouseSize, {0.55f, 0.62f, 0.70f});
+    if (m_state.showOutline) m_outline.Draw(GetCamera(), kBoxMin, kBoxSize, {0.55f, 0.62f, 0.70f});
     DrawOverlays();
 }
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
 
-// A closed cylinder of radius 1 along +x from x = 0 to x = 1; scaled to the fan's reach and radius.
-void HouseScene::BuildFanRegionMesh() {
+// The jet of every fan as a closed cone frustum along +x, in metres from the fan's face. Rebuilt only when a fan's
+// radius, reach or spread changes (DrawOverlays).
+std::shared_ptr<Mesh> HouseScene::BuildFanRegionMesh(const FanSettings& fan) {
+    const float r0 = fan.radius, r1 = fan.radius + fan.spread * fan.reach, length = fan.reach;
     constexpr int          kSegments = 24;
     std::vector<glm::vec3> positions;
     std::vector<std::uint32_t> indices;
     for (int s = 0; s < kSegments; ++s) {
         const float a = 2.0f * 3.14159265f * static_cast<float>(s) / kSegments;
-        positions.push_back({0.0f, std::cos(a), std::sin(a)});
-        positions.push_back({1.0f, std::cos(a), std::sin(a)});
+        positions.push_back({0.0f, r0 * std::cos(a), r0 * std::sin(a)});
+        positions.push_back({length, r1 * std::cos(a), r1 * std::sin(a)});
     }
     const std::uint32_t c0 = static_cast<std::uint32_t>(positions.size());
     positions.push_back({0.0f, 0.0f, 0.0f});
-    positions.push_back({1.0f, 0.0f, 0.0f});
+    positions.push_back({length, 0.0f, 0.0f});
     for (std::uint32_t s = 0; s < kSegments; ++s) {
         const std::uint32_t n = (s + 1) % kSegments;
         indices.insert(indices.end(), {2 * s, 2 * n, 2 * n + 1, 2 * s, 2 * n + 1, 2 * s + 1});
         indices.insert(indices.end(), {c0, 2 * n, 2 * s, c0 + 1, 2 * s + 1, 2 * n + 1});
     }
-    m_fanRegionMesh = BuildFlatMesh(positions, indices, true, "FanReach");
+    return BuildFlatMesh(positions, indices, true, "FanReach");
 }
 
 void HouseScene::DrawOverlays() {
@@ -657,24 +828,29 @@ void HouseScene::DrawOverlays() {
         m_overlayShader->SetUniform("u_Alpha", alpha);
         mesh->DrawAll();
     };
-    // Window glass: a faint blue pane (the sky shows through it). Outside the solver box, so its order relative
-    // to the smoke does not matter.
-    draw(m_glass.RenderMesh(), glm::mat4(1.0f), {0.70f, 0.85f, 1.0f}, 0.12f);
+    // Window glass: a faint blue pane (the sky shows through it); none in an open window.
+    if (!m_windowsOpen) draw(m_glass.RenderMesh(), glm::mat4(1.0f), {0.70f, 0.85f, 1.0f}, 0.12f);
     for (const auto& object : m_objects) {
         switch (object->Kind()) {
-            case SceneObjectKind::Source:  // the sphere the smoke is injected into
+            case SceneObjectKind::Source:  // the sphere the smoke is injected into, only while it is being edited
+                if (m_selected < 0 || m_objects[static_cast<std::size_t>(m_selected)].get() != object.get()) break;
                 draw(object->RenderMesh(), object->Model(),
                      object->source.enabled ? glm::vec3(1.0f, 0.55f, 0.15f) : glm::vec3(0.4f), 0.35f);
                 break;
             case SceneObjectKind::Fan:
-                if (m_showFanReach && object->fan.enabled && m_fanRegionMesh) {
+                if (m_showFanReach && object->fan.enabled) {
                     // Rotation without the object's scale: reach and radius are metres of their own.
                     const glm::vec3 face = object->LocalToWorld(kFanFaceOffset);
                     Transform reach;
                     reach.SetTranslation(face);
                     reach.SetRotation(object->MakeTransform().GetRotation());
-                    reach.SetScale({object->fan.reach, object->fan.radius, object->fan.radius});
-                    draw(m_fanRegionMesh.get(), reach.GetModelMatrix(), {0.35f, 0.65f, 1.0f}, 0.12f);
+                    FanSettings& f = object->fan;
+                    const glm::vec3 shape{f.radius, f.reach, f.spread};
+                    if (!object->regionMesh || object->regionShape != shape) {
+                        object->regionMesh  = BuildFanRegionMesh(f);
+                        object->regionShape = shape;
+                    }
+                    draw(object->regionMesh.get(), reach.GetModelMatrix(), {0.35f, 0.65f, 1.0f}, 0.12f);
                 }
                 break;
             case SceneObjectKind::Furniture:

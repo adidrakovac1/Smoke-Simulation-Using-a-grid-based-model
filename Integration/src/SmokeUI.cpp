@@ -46,7 +46,7 @@ void DrawSimulationParams(smoke::SmokeParams& params) {
     ImGui::Checkbox("Topli start pritiska", &params.warmStartPressure);
     ImGui::SliderFloat("Vrtlozenje eps", &params.vorticityEps, 0.0f, 15.0f, "%.2f");
     ImGui::SliderFloat("Uzgon alfa (tezina)", &params.buoyancyAlpha, 0.0f, 1.0f, "%.3f");
-    ImGui::SliderFloat("Uzgon beta (toplota)", &params.buoyancyBeta, 0.0f, 10.0f, "%.2f");
+    ImGui::SliderFloat("Uzgon beta (toplota)", &params.buoyancyBeta, 0.0f, 60.0f, "%.2f");
 }
 
 void DrawViewSettings(VolumeSettings& view, bool* showOutline) {

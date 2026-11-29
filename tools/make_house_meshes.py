@@ -3,7 +3,7 @@
 Integration/assets/house/:
 
     house_floor.obj        floor slab, house_ground.obj grass around the house
-    house_shell.obj        outer walls with window openings (drawn only: the solver box walls are already solid)
+    house_shell.obj        outer walls with window openings (drawn AND voxelized, D23)
     house_glass.obj        window panes (drawn transparent), house_frames.obj window frames
     house_ceiling.obj      ceiling (drawn only; the panel can hide it to look in from above)
     house_inner_walls.obj  inner walls with doorways (drawn AND voxelized as solid obstacles)
@@ -16,7 +16,7 @@ Every mesh is a union of CLOSED boxes (or a closed sphere), all faces counter-cl
 solver's flood-fill voxelizer (Solver/src/Voxelizer.cpp) fills them reliably; overlapping boxes are fine, because
 the voxelizer floods from outside instead of counting crossings.
 
-House coordinates are world coordinates: the inside of the house, which is exactly the solver box, is
+House coordinates are world coordinates: the inside of the house is
 x in [-6, 6], y in [0, 3], z in [-4.5, 4.5] (HouseScene uses the same numbers, kHouseMin / kHouseSize).
 Furniture, the fan and the marker have their own origin: furniture and the fan stand on y = 0 and are centred in
 x and z; the marker is centred at the origin.
@@ -29,12 +29,12 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "Integration" / "assets" / "house"
 
-# Inside of the house = solver box (metres).
+# Inside of the house (metres); the solver box is larger by the strip of open air around it (HouseScene).
 X0, X1 = -6.0, 6.0
 Y0, Y1 = 0.0, 3.0
 Z0, Z1 = -4.5, 4.5
 WALL = 0.25      # inner and outer wall thickness: >= 2 cells even on the coarsest grid (0.10 m), OBSTACLES.md 5
-DOOR_H = 2.1     # doorway height
+DOOR_H = Y1      # doorway height: up to the ceiling (D23), or hot smoke is trapped behind the lintel
 
 
 class Mesh:
@@ -80,12 +80,12 @@ class Mesh:
 
 
 def wall_along_x(m, z, xa, xb, doors):
-    """Wall on the line z = const from x = xa to xb, with doorways [(x0, x1), ...] (lintel above each door)."""
+    """Wall on the line z = const from x = xa to xb, with doorways [(x0, x1), ...] (lintel above, if DOOR_H < Y1)."""
     edges = [xa] + [e for d in sorted(doors) for e in d] + [xb]
     for i in range(0, len(edges), 2):
         if edges[i + 1] > edges[i]:
             m.add_box(edges[i], edges[i + 1], Y0, Y1, z - WALL / 2, z + WALL / 2)
-    for d0, d1 in doors:
+    for d0, d1 in doors if DOOR_H < Y1 else []:
         m.add_box(d0, d1, DOOR_H, Y1, z - WALL / 2, z + WALL / 2)
 
 
@@ -95,11 +95,11 @@ def wall_along_z(m, x, za, zb, doors):
     for i in range(0, len(edges), 2):
         if edges[i + 1] > edges[i]:
             m.add_box(x - WALL / 2, x + WALL / 2, Y0, Y1, edges[i], edges[i + 1])
-    for d0, d1 in doors:
+    for d0, d1 in doors if DOOR_H < Y1 else []:
         m.add_box(x - WALL / 2, x + WALL / 2, DOOR_H, Y1, d0, d1)
 
 
-SILL, WIN_TOP = 0.9, 2.1   # window sill and top height
+SILL, WIN_TOP = 0.9, 2.7   # window sill and top height
 FRAME = 0.05               # window frame bar width
 
 
@@ -138,8 +138,8 @@ def house():
     ground.add_box(-40.0, 40.0, Y0 - 0.35, Y0 - 0.15, -40.0, 40.0)
     ground.write("house_ground", "ground plane around the house, 80 x 80 m")
 
-    # Outer walls with windows (sill 0.9 m, top 2.1 m). Only drawn: the solver box walls are the house's outer
-    # walls, so the windows are closed glass and the smoke stays inside.
+    # Outer walls with windows (sill 0.9 m, top 2.7 m). Drawn and voxelized (D23): smoke leaves through an open
+    # window into the strip of open air that HouseScene adds around the house.
     shell, glass, frames = Mesh(), Mesh(), Mesh()
     outer_wall(shell, glass, frames, "x", Z0 - WALL, Z0, X0, X1, [(-4.8, -3.4), (-1.8, -0.4), (3.0, 4.6)])  # south
     outer_wall(shell, glass, frames, "x", Z1, Z1 + WALL, X0, X1, [(-2.2, -0.8), (4.0, 5.4)])                # north
@@ -158,7 +158,7 @@ def house():
     wall_along_x(inner, 0.5, X0, X1, doors=[(-3.6, -2.6), (2.8, 3.8)])  # south rooms | north rooms
     wall_along_z(inner, 1.0, Z0, 0.5 - WALL / 2, doors=[(-2.6, -1.0)])  # living room | kitchen (wide opening)
     wall_along_z(inner, 0.0, 0.5 + WALL / 2, Z1, doors=[])              # bedroom | study
-    inner.write("house_inner_walls", "house: inner walls, 0.25 m thick, doorways 2.1 m high")
+    inner.write("house_inner_walls", "house: inner walls, 0.25 m thick, doorways up to the ceiling")
 
 
 def furniture():
