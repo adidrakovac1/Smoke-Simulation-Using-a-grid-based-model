@@ -19,6 +19,9 @@ struct SmokeSource {
     float radius          = 0.08f;       // about 5 cells on 64^3
     float densityRate     = 10.0f;
     float temperatureRate = 10.0f;
+    /// D23: width of the soft rim as a fraction of the radius. 0 = hard sphere (the reference). Otherwise the
+    /// rates fall smoothly (3t^2 - 2t^3) from full at r = radius * (1 - softEdge) to zero at r = radius.
+    float softEdge = 0.0f;
 };
 
 /// D22: a fan, an external force that drives the air inside a cylinder in front of it towards a target speed
@@ -37,6 +40,12 @@ struct SmokeFan {
     float reach    = 0.40f;
     float speed    = 0.0f;  // target air speed at the face, cells/s; 0 = off (the house scene converts from m/s)
     float response = 0.0f;  // 1/s: how fast the air reaches the target speed; 0 = off
+    // D23. The defaults keep the D22 cylinder bit for bit.
+    // spread: the jet's radius at distance a is  rc = radius + spread * a  (a cone), and the target speed is
+    // multiplied by radius / rc, because a wider jet is slower. Our model choice, like the rest of the fan.
+    // blockedBySolids: cells that a solid obstacle hides from the fan's face are not pushed.
+    float spread          = 0.0f;
+    bool  blockedBySolids = false;
 };
 
 /// How the pressure equation  laplacian(p) = div  is solved (decision D20, docs/plan/MATH.md, section 5).

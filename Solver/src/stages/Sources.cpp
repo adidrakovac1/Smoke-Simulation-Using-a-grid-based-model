@@ -50,6 +50,8 @@ SlabRange addSphereSlab(SmokeState& state, const SmokeSource& src, float dt, Sla
 
     const float addDensity     = dt * src.densityRate;
     const float addTemperature = dt * src.temperatureRate;
+    const float soft  = std::min(1.0f, src.softEdge);  // D23; 0 takes exactly the path from before
+    const float inner = radius * (1.0f - soft);
 
     for (int k = k0; k <= k1; ++k) {
         for (int j = j0; j <= j1; ++j) {
@@ -57,7 +59,15 @@ SlabRange addSphereSlab(SmokeState& state, const SmokeSource& src, float dt, Sla
                 const float dx = static_cast<float>(i) - cx;
                 const float dy = static_cast<float>(j) - cy;
                 const float dz = static_cast<float>(k) - cz;
-                if (dx * dx + dy * dy + dz * dz <= r2) {
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 <= r2) {
+                    if (soft > 0.0f && d2 > inner * inner) {
+                        const float t      = (radius - std::sqrt(d2)) / (radius - inner);
+                        const float weight = t * t * (3.0f - 2.0f * t);
+                        state.density.at(i, j, k)     += weight * addDensity;
+                        state.temperature.at(i, j, k) += weight * addTemperature;
+                        continue;
+                    }
                     state.density.at(i, j, k)     += addDensity;
                     state.temperature.at(i, j, k) += addTemperature;
                 }

@@ -91,7 +91,7 @@ void runStep(SmokeState& st, const SmokeParams& params, const ObstacleLists* obs
     if (mine) {
         applyBuoyancySlab(st, params, dt, slab);
         if (fans) {
-            applyFansSlab(st, params, dt, slab);
+            applyFansSlab(st, params, dt, slab, obstacles);
             setBoundarySlab(st.u, BoundaryKind::VelocityX, slab);
             setBoundarySlab(st.w, BoundaryKind::VelocityZ, slab);
         }
@@ -193,6 +193,7 @@ void runStep(SmokeState& st, const SmokeParams& params, const ObstacleLists* obs
             setVelocityBoundary(st);
             clearSolidScalars(st, params.ambientTemp, *obstacles);
             applyPorousFilter(st, dt, *obstacles);
+            applyOutflow(st, params.ambientTemp, dt, *obstacles);  // D23
         });
     lap(timings[Stage::AdvectScalars]);
 }
@@ -261,7 +262,11 @@ bool SmokeSolver::setObstacles(const ObstacleGrid& grid) {
         impl_->obstacles.reset();
         return true;
     }
-    impl_->obstacles = std::make_unique<ObstacleLists>(buildObstacleLists(grid, impl_->state.density));
+    auto next = std::make_unique<ObstacleLists>(buildObstacleLists(grid, impl_->state.density));
+    // D23: only when a body moves; otherwise an uncovered cell stays empty, as before.
+    if (impl_->obstacles && (impl_->obstacles->moves() || next->moves()))
+        serial::fillUncoveredCells(impl_->state, *impl_->obstacles, *next);
+    impl_->obstacles = std::move(next);
     // Bring the current state in line with the new obstacles straight away.
     serial::enforceSolidVelocity(impl_->state, *impl_->obstacles);
     serial::clearSolidScalars(impl_->state, impl_->config.params.ambientTemp, *impl_->obstacles);

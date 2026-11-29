@@ -187,6 +187,7 @@ if(SMOKE_BUILD_CLI OR SMOKE_BUILD_TESTS)
     tests/test_symmetry_determinism.cpp
     tests/test_forces.cpp
     tests/test_vorticity.cpp
+    tests/test_d23.cpp
     tests/test_projection.cpp
     tests/test_stability.cpp
     tests/test_obstacles.cpp
@@ -198,6 +199,8 @@ if(SMOKE_BUILD_CLI OR SMOKE_BUILD_TESTS)
     demo/m3_b1.cpp
   )
   target_link_libraries(smoke_selftest PUBLIC smoke_solver)
+  target_compile_definitions(smoke_selftest PRIVATE
+    SMOKE_REFERENCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/reference/serial_64_100steps_pc2.bin")
   target_include_directories(smoke_selftest
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/tests
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src            # tests check the internal stages directly
