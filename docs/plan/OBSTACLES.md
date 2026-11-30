@@ -291,3 +291,28 @@ prozore. Zatvoren prozor je staklo debelo kao zid; tanje (2 do 3 ćelije) povrat
 na visini plafona, pa se dim vani ne diže iznad 3 m. Vrijednosti 0.65 m i 3 1/s su izabrane probom.
 
 Testovi: `Solver/tests/test_d23.cpp`.
+
+---
+
+## 11. Tajmer izvora i test prozora (D24)
+
+**Tajmer.** `SourceSettings::Advance(dt)` se zove poslije svakog koraka (`HouseScene::StepSimulation`) i broji vrijeme
+simulacije, ne stvarno vrijeme, pa je isti prolaz na svakom računaru isti. Emisija traje do koraka najbližeg zadanom
+trajanju. Po isteku se gasi samo izvor: polja se ne diraju, dim se dalje kreće i blijedi. `Reset` i promjena
+rezolucije vraćaju odbrojavanje na početak; u pauzi stoji.
+
+**Test prozora.** Dugme "Test prozora" otvara prozore, gasi ostale izvore i ventilatore i postavlja jedan izvor (10 s)
+i ventilator (1.2 m/s) prema drugom južnom prozoru, uz tamni dim i kameru vani. Plavi okvir je otvor u zidu. Panel
+piše srednju gustinu u tri kutije s presjekom otvora: 0.5 m sobe ispred prozora, sam otvor (debljina zida) i zrak
+vani do mjesta gdje počinje gašenje. "Zavrsi test" vraća prethodno stanje. Mjesta, brzina i trajanje su izabrani probom.
+
+Izmjereno (PC-2, 2026-11-30, ćelija 0.075 m, `SMOKE_HOUSE_WINDOW=1 SMOKE_HOUSE_LOG=1`):
+
+| frejm | soba | otvor | vani | zatvoreno: soba / otvor / vani |
+|--:|--:|--:|--:|:--|
+| 100 (izvor radi) | 0.3119 | 0.1993 | 0.1403 | 0.3483 / 0 / 0 |
+| 200 (izvor ugašen) | 0.0554 | 0.0623 | 0.0622 | 0.0686 / 0 / 0 |
+| 300 | 0.0251 | 0.0217 | 0.0109 | 0.0212 / 0 / 0 |
+| 600 | 0.0212 | 0.0102 | 0.0083 | nije izmjereno |
+
+Dio dima ostaje u sobi i kruži kroz kuću. Vani se gasi blizu zida, jer je pojas zraka širok samo 1.2 m.

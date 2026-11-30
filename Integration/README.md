@@ -127,12 +127,16 @@ Zadnja scena u listi ("Smoke: house"). Panel se otvara dugmetom **Smoke** u gorn
   "Ucitaj". Lijevi klik na objekat ga bira i vuče po podu; R okreće za 90 stepeni, Delete uklanja. Tačna pozicija,
   rotacija, skala i tip prepreke (puni, ljuska, porozni) su u dijelu "Odabrano".
 - **Izvori:** kartica Izvori, 1 do 8; svaki ima poziciju, radijus i jačinu, i može se isključiti. Prvi se ne uklanja.
+  "Tajmer" gasi izvor poslije zadanog broja sekundi simulacije (dim ostaje). Odabrani izvor ima tanku oznaku od tri
+  kružnice, koja se može sakriti.
+- **Test prozora** (D24): ponovljiv prolaz u kojem dim izlazi kroz uokvireni prozor, s mjerenjem (OBSTACLES.md, 11).
 - **Ventilatori:** kartica Ventilatori, 0 do 8; pozicija, smjer (lijevo-desno, nagib), radijus i domet cilindra,
   brzina zraka (m/s) i odziv, "Kućište je prepreka". Prozirni plavi cilindar pokazuje gdje ventilator gura zrak.
 - **Rezolucija:** ćelija 0.10, 0.075 (zadano) ili 0.06 m, dugme "Primijeni".
-- Kuća ima prozore sa staklom (zatvoreni: zidovi kutije solvera su na mjestu stakla, pa dim ostaje unutra),
+- Kuća ima prozore koji se otvaraju i zatvaraju ("Prozori otvoreni"; kroz otvorene dim izlazi),
   drveni pod, travu oko kuće i plavo nebo.
 - Modeli se prave skriptom: `python tools/make_house_meshes.py` (izlaz u `Integration/assets/house/`).
 - Provjera bez ruku: `SMOKE_SCENE_SHOT_INDEX=6 SMOKE_SCENE_SHOT_FRAMES=600 SMOKE_SCENE_SHOT_FILE=kuca.png`, uz
-  `SMOKE_HOUSE_VIEW=above` (pogled odozgo), `SMOKE_HOUSE_FAN=1` (probni ventilator), `SMOKE_HOUSE_CELL=0|1|2`.
+  `SMOKE_HOUSE_VIEW=above` (pogled odozgo), `SMOKE_HOUSE_FAN=1` (probni ventilator), `SMOKE_HOUSE_CELL=0|1|2`,
+  `SMOKE_HOUSE_WINDOW=1` (test prozora), `SMOKE_HOUSE_TIMER=X`, `SMOKE_HOUSE_SELECT=1` (oznaka izvora).
   Indeks 6 važi kad se Bistro scena ne učita (modela nema u repozitoriju); inače 7.
