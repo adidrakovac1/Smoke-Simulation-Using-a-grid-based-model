@@ -47,13 +47,11 @@ void HouseScene::DrawPanel() {
     if (ImGui::Button(m_state.paused ? "Nastavi" : "Pauza")) m_state.paused = !m_state.paused;
     ImGui::SameLine();
     if (ImGui::Button("Jedan korak")) {
-        m_solver->step();
-        m_densityDirty = true;
+        StepSimulation();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset")) {
-        m_solver->reset();
-        m_densityDirty = true;
+        ResetSimulation();
     }
     const smoke::GridSize g = m_solver->gridSize();
     ImGui::Text("Korak %lld   mreza %d x %d x %d   %.1f FPS", m_solver->stepCount(), g.nx, g.ny, g.nz,
@@ -81,6 +79,22 @@ void HouseScene::DrawPanel() {
     }
     ImGui::SameLine();
     if (ImGui::Checkbox("Prozori otvoreni", &m_windowsOpen)) m_obstaclesDirty = true;
+    // D24: a repeatable run that shows the smoke leaving through one window.
+    if (ImGui::Button(m_windowTest ? "Ponovi test prozora" : "Test prozora")) StartWindowTest();
+    if (m_windowTest) {
+        ImGui::SameLine();
+        if (ImGui::Button("Pogled na prozor")) SetupWindowCamera();
+        ImGui::SameLine();
+        const bool end = ImGui::Button("Zavrsi test");
+        for (const auto& object : m_objects)
+            if (object->testObject && object->Kind() == SceneObjectKind::Source)
+                ImGui::Text("Izvor: %s, jos %.1f s", object->source.enabled ? "emituje" : "ugasen",
+                            object->source.Remaining());
+        ImGui::Text("Gustina  soba %.3f  ->  otvor %.3f  ->  vani %.3f", m_window.inside, m_window.opening, m_window.outside);
+        ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_windowPeak.inside, m_windowPeak.opening,
+                    m_windowPeak.outside);
+        if (end) EndWindowTest();
+    }
     ImGui::TextDisabled("Lijevi klik: odaberi i vuci. R: okreni 90. Delete: ukloni.");
     ImGui::TextDisabled("Desni klik + WASD: kamera (Space/Ctrl gore/dolje).");
     if (!m_message.empty()) ImGui::TextWrapped("%s", m_message.c_str());
@@ -180,7 +194,7 @@ void HouseScene::DrawSourcesTab() {
     if (ImGui::Button("Dodaj izvor"))
         AddSceneObject(SceneObjectKind::Source, HouseAsset("source_marker.obj"), "Izvor", m_newPosition + glm::vec3(0, 0.25f, 0));
     ImGui::EndDisabled();
-    ImGui::TextDisabled("Kugla izvora se vidi samo dok je izvor odabran.");
+    ImGui::Checkbox("Prikazi oznaku odabranog izvora", &m_showSourceMarker);
     ImGui::TextDisabled("Prvi izvor se ne uklanja, ali se moze iskljuciti.");
 
     int number = 0, removeIndex = -1;
@@ -193,7 +207,11 @@ void HouseScene::DrawSourcesTab() {
         std::snprintf(label, sizeof(label), "Izvor %d", number);
         if (ImGui::Selectable(label, m_selected == i, 0, ImVec2(80.0f, 0.0f))) m_selected = i;
         ImGui::SameLine();
-        ImGui::Checkbox("ukljucen", &object.source.enabled);
+        // Switched on by hand: the timer starts again from the full duration.
+        if (ImGui::Checkbox("ukljucen", &object.source.enabled)) {
+            object.source.expired = false;
+            if (object.source.enabled) object.source.elapsed = 0.0f;
+        }
         if (number > 1) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Ukloni")) removeIndex = i;
@@ -203,6 +221,20 @@ void HouseScene::DrawSourcesTab() {
         ImGui::SliderFloat("Meki rub", &object.source.softEdge, 0.0f, 1.0f, "%.2f");
         ImGui::SliderFloat("Gustina/s", &object.source.densityRate, 0.0f, 50.0f, "%.1f");
         ImGui::SliderFloat("Temperatura/s", &object.source.temperatureRate, 0.0f, 50.0f, "%.1f");
+        if (ImGui::Checkbox("Tajmer", &object.source.timed)) object.source.Restart();
+        if (object.source.timed) {
+            ImGui::SliderFloat("Trajanje (s sim.)", &object.source.duration, 0.5f, 120.0f, "%.1f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            ImGui::ProgressBar(object.source.Remaining() / object.source.duration, ImVec2(130.0f, 0.0f), "");
+            ImGui::SameLine();
+            if (object.source.expired) ImGui::TextUnformatted("isteklo");
+            else ImGui::Text("jos %.1f s", object.source.Remaining());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Pokreni ponovo")) {
+                object.source.Restart();
+                object.source.enabled = true;
+            }
+        }
         ImGui::Separator();
         ImGui::PopID();
     }

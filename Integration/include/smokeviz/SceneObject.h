@@ -22,6 +22,27 @@ struct SourceSettings {
     float temperatureRate = 10.0f;  ///< same as smoke::SmokeSource
     float softEdge        = 0.7f;   ///< soft rim, fraction of the radius (D23, chosen visually)
     bool  enabled         = true;
+    // D24: emission for a limited time, in seconds of SIMULATED time (the same run for every frame rate). When it
+    // is over only the source is switched off; the smoke already in the air is left to the solver.
+    bool  timed    = false;
+    float duration = 10.0f;
+    float elapsed  = 0.0f;   ///< how long it has been emitting since the last start
+    bool  expired  = false;  ///< switched off by the timer (and not by the user): a reset switches it on again
+
+    void Restart() {
+        if (expired) enabled = true;
+        elapsed = 0.0f;
+        expired = false;
+    }
+    /// After every simulation step. Ends at the step nearest to `duration`: a sum of floats may miss it by a little.
+    void Advance(float dt) {
+        if (!timed || !enabled) return;
+        elapsed += dt;
+        if (elapsed < duration - 0.5f * dt) return;
+        enabled = false;
+        expired = true;
+    }
+    [[nodiscard]] float Remaining() const { return !expired && elapsed < duration ? duration - elapsed : 0.0f; }
 };
 
 /// A fan in metres (HouseScene turns it into smoke::SmokeFan; see SmokeParams.h for the force).
@@ -64,6 +85,8 @@ public:
     FanSettings    fan;
     std::shared_ptr<Mesh> regionMesh;         ///< fans: the drawn jet, for the shape below (D23)
     glm::vec3             regionShape{0.0f};  ///< radius, reach, spread of regionMesh
+    bool           testObject        = false;  ///< added by the window test (D24), removed when it ends
+    bool           enabledBeforeTest = true;   ///< sources and fans: state to restore when the window test ends
     long long      item = -1;    ///< index of its RenderItem in the scene, -1 = not added yet
 
     /// The transform built from position, yaw, pitch and scale (M = T * R * S, the Renderer's order).

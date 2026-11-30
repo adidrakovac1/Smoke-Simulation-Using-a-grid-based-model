@@ -80,6 +80,15 @@ private:
     void LogRooms() const;
     void AimFanAtDoor(SceneObject& fan);
     void SyncSolverParams();
+    void StepSimulation();   // one step with the current sources and fans, then the emission timers (D24)
+    void ResetSimulation();  // clears the smoke and restarts the timers
+    void RestartTimers();
+
+    // ── Window test (D24): a repeatable run in which smoke leaves through one window ──
+    void StartWindowTest();
+    void EndWindowTest();
+    void MeasureWindow();
+    void SetupWindowCamera();
     [[nodiscard]] float CellSize() const;
 
     // ── Mouse and keys ──
@@ -151,6 +160,18 @@ private:
     char      m_objPath[512] = "";
     glm::vec3 m_newPosition{-3.0f, 0.0f, -2.0f};
     bool      m_showFanReach = true;
+    bool      m_showSourceMarker = true;
+
+    // Window test (D24): the mean density in the room, in the opening of the wall and outside, last step and maximum.
+    struct WindowReading {
+        float inside = 0.0f, opening = 0.0f, outside = 0.0f;
+    };
+    bool          m_windowTest = false;
+    bool          m_windowsOpenBeforeTest = true;
+    glm::vec3     m_colorBeforeTest{0.8f};
+    float         m_ambientBeforeTest = 0.3f;
+    WindowReading m_window, m_windowPeak;
+
     std::string m_message;
 
     // Light used by the smoke shader and the overlays

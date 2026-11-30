@@ -44,6 +44,15 @@ constexpr float kOutflowRate = 3.0f;
 // Middle of every doorway at fan height (tools/make_house_meshes.py, house()).
 constexpr glm::vec3 kDoors[] = {{-3.1f, 1.1f, 0.5f}, {3.3f, 1.1f, 0.5f}, {1.0f, 1.1f, -1.8f}};
 
+// Window test (D24): the opening of the second south window (tools/make_house_meshes.py: sill 0.9, top 2.7, wall
+// 0.25 m thick, outwards is -z), and where its source and fan stand. Places, fan and duration are chosen by trial.
+constexpr glm::vec3 kWindowMin{-1.8f, 0.9f, -4.75f};
+constexpr glm::vec3 kWindowSize{1.4f, 1.8f, 0.25f};
+constexpr glm::vec3 kWindowTestSource{-1.1f, 0.9f, -3.4f};
+constexpr glm::vec3 kWindowTestFan{-1.1f, 0.0f, -2.2f};
+constexpr float     kWindowTestSeconds = 10.0f;
+constexpr float     kWindowTestFanSpeed = 1.2f;  // m/s: 3 m/s presses the plume flat against the edge of the box
+
 // Cell sizes offered in the panel (metres). They divide the house exactly, so the cells stay cubes, which the
 // solver assumes (h = 1 in cell units, decision D4): 0.10 -> 144 x 30 x 114, 0.075 -> 192 x 40 x 152,
 // 0.06 -> 240 x 50 x 190 (the FPS below are from before D23, without the open air). Default: 0.075 (index 1, HouseScene.h). Rough check on PC-2 (2026-11-21, one session,
@@ -132,6 +141,9 @@ bool HouseScene::Setup() {
 //   SMOKE_HOUSE_ITER=K       pressure iterations
 //   SMOKE_HOUSE_LOG=1        every 100 frames: how much smoke is in every room and outside
 //   SMOKE_HOUSE_CELL=0|1|2   cell size (index into kCellSizes)
+//   SMOKE_HOUSE_WINDOW=1     the window test (D24), 2: started twice, 3: started and ended (back to default); with SMOKE_HOUSE_CLOSED the same run with closed windows
+//   SMOKE_HOUSE_TIMER=X      the first source emits for X seconds of simulated time
+//   SMOKE_HOUSE_SELECT=1     the first source is selected (its marker is drawn)
 void HouseScene::ReadDemoSettings() {
     if (const char* cell = std::getenv("SMOKE_HOUSE_CELL")) {
         m_pendingResolution = std::clamp(std::atoi(cell), 0, kCellSizeCount - 1);
@@ -164,8 +176,23 @@ void HouseScene::ReadDemoSettings() {
         SetCamera(camera);
         m_cameraAnchor = camera.GetPosition();
     }
+    if (const char* window = std::getenv("SMOKE_HOUSE_WINDOW")) {
+        StartWindowTest();
+        if (std::atoi(window) == 2) StartWindowTest();
+        if (std::atoi(window) == 3) EndWindowTest();
+    }
     if (std::getenv("SMOKE_HOUSE_CLOSED") != nullptr) m_windowsOpen = false;
     m_selected = -1;
+    for (int i = 0; i < static_cast<int>(m_objects.size()); ++i) {
+        SceneObject& object = *m_objects[static_cast<std::size_t>(i)];
+        if (object.Kind() != SceneObjectKind::Source) continue;
+        if (const char* seconds = std::getenv("SMOKE_HOUSE_TIMER")) {
+            object.source.timed    = true;
+            object.source.duration = static_cast<float>(std::atof(seconds));
+        }
+        if (std::getenv("SMOKE_HOUSE_SELECT") != nullptr) m_selected = i;
+        break;
+    }
 }
 
 // ─── Setup ───────────────────────────────────────────────────────────────────
@@ -410,6 +437,7 @@ void HouseScene::ApplyResolution(int choice) {
     m_resolution = std::clamp(choice, 0, kCellSizeCount - 1);
     m_moving = -1;  // m_restGrid has the old size
     m_solver->resize(GridFor(kCellSizes[m_resolution]));  // also drops the obstacles: rebuilt below
+    RestartTimers();
     m_densityDirty   = true;
     m_obstaclesDirty = true;
     const smoke::GridSize g = m_solver->gridSize();
@@ -732,13 +760,144 @@ void HouseScene::OnUpdate(float deltaTime, IInputProvider& input) {
     const bool running = m_state.enabled && !m_state.paused;
     if (m_obstaclesDirty && m_moving < 0 && !m_dragging) RebuildObstacles();
     if (m_moving >= 0 && running) AdvanceMove();
-    SyncSolverParams();
     // One step per frame with the solver's own dt (decision D17), as in SmokeScene.
-    if (m_state.enabled && !m_state.paused) {
-        m_solver->step();
-        m_densityDirty = true;
+    if (running) {
+        StepSimulation();
         if (m_logRooms && m_frame % 100 == 0) LogRooms();
     }
+}
+
+void HouseScene::StepSimulation() {
+    SyncSolverParams();
+    m_solver->step();
+    m_densityDirty = true;
+    const float dt = m_solver->params().dt;
+    for (auto& object : m_objects)
+        if (object->Kind() == SceneObjectKind::Source) object->source.Advance(dt);
+    if (m_windowTest) MeasureWindow();
+}
+
+void HouseScene::RestartTimers() {
+    for (auto& object : m_objects)
+        if (object->Kind() == SceneObjectKind::Source) object->source.Restart();
+    m_window     = {};
+    m_windowPeak = {};
+}
+
+void HouseScene::ResetSimulation() {
+    m_solver->reset();
+    RestartTimers();
+    m_densityDirty = true;
+}
+
+// ─── Window test (D24) ───────────────────────────────────────────────────────
+
+// One source for kWindowTestSeconds, and a fan behind it that blows through the window; every other source and fan
+// is off until the test ends. Pressing the button again repeats the same run from the start.
+void HouseScene::StartWindowTest() {
+    if (m_windowTest) EndWindowTest();
+    if (CountKind(SceneObjectKind::Source) >= kMaxSources || CountKind(SceneObjectKind::Fan) >= kMaxFans) {
+        m_message = "Test prozora treba jedno slobodno mjesto za izvor i za ventilator.";
+        return;
+    }
+    for (auto& object : m_objects) {
+        object->source.Restart();
+        object->enabledBeforeTest =
+            object->Kind() == SceneObjectKind::Fan ? object->fan.enabled : object->source.enabled;
+        object->source.enabled = false;
+        object->fan.enabled    = false;
+    }
+    m_windowTest            = true;
+    m_windowsOpenBeforeTest = m_windowsOpen;
+    m_windowsOpen           = true;
+    // Dark smoke: the light default can hardly be told from the light wall and the sky.
+    m_colorBeforeTest   = m_view.smokeColor;
+    m_ambientBeforeTest = m_view.ambient;
+    m_view.smokeColor   = {0.12f, 0.12f, 0.14f};
+    m_view.ambient      = 0.15f;
+    if (SceneObject* source = AddSceneObject(SceneObjectKind::Source, HouseAsset("source_marker.obj"), "Test izvor",
+                                             kWindowTestSource)) {
+        source->testObject      = true;
+        source->source.timed    = true;
+        source->source.duration = kWindowTestSeconds;
+    }
+    if (SceneObject* fan = AddSceneObject(SceneObjectKind::Fan, HouseAsset("fan.obj"), "Test ventilator", kWindowTestFan)) {
+        fan->testObject   = true;
+        fan->fan.speed    = kWindowTestFanSpeed;
+        fan->yawDegrees   = 90.0f;  // +x turned to -z: out through the south wall
+        fan->pitchDegrees = 10.0f;  // the middle of the window is higher than the fan
+        SyncRenderItem(*fan);
+    }
+    m_selected       = -1;
+    m_obstaclesDirty = true;
+    m_state.enabled  = true;
+    m_state.paused   = false;
+    SetupWindowCamera();
+    ResetSimulation();
+}
+
+void HouseScene::EndWindowTest() {
+    m_windowTest = false;
+    for (int i = static_cast<int>(m_objects.size()) - 1; i >= 0; --i) {
+        SceneObject& object = *m_objects[static_cast<std::size_t>(i)];
+        if (object.testObject) {
+            object.testObject = false;  // the last source of the scene stays (RemoveSceneObject)
+            RemoveSceneObject(i);
+        } else if (object.Kind() == SceneObjectKind::Source) {
+            object.source.enabled = object.enabledBeforeTest;
+        } else if (object.Kind() == SceneObjectKind::Fan) {
+            object.fan.enabled = object.enabledBeforeTest;
+        }
+    }
+    m_windowsOpen     = m_windowsOpenBeforeTest;
+    m_view.smokeColor = m_colorBeforeTest;
+    m_view.ambient    = m_ambientBeforeTest;
+    m_obstaclesDirty = true;
+}
+
+// Outside, next to the window, so that the plume is seen from the side.
+void HouseScene::SetupWindowCamera() {
+    SetupCamera(false);
+    Camera camera = GetCamera();
+    camera.SetPosition({1.7f, 2.1f, -6.9f});
+    camera.SetOrientation(142.0f, -5.0f);
+    SetCamera(camera);
+    m_cameraAnchor = camera.GetPosition();
+    m_showCeiling  = true;
+    SetHouseItemVisible(m_ceiling.item, true);
+}
+
+// Mean density in three boxes with the cross section of the opening: half a metre of the room in front of it, the
+// opening itself (between the two faces of the wall) and the air outside, up to where it starts to fade.
+void HouseScene::MeasureWindow() {
+    const smoke::DensityView v = m_solver->density();
+    const float              h = CellSize();
+    auto mean = [&](float z0, float z1) {
+        double sum = 0.0;
+        int    n   = 0;
+        for (int k = 0; k < v.nz; ++k) {
+            const float z = kBoxMin.z + (static_cast<float>(k) + 0.5f) * h;
+            if (z < z0 || z > z1) continue;
+            for (int j = 0; j < v.ny; ++j) {
+                const float y = kBoxMin.y + (static_cast<float>(j) + 0.5f) * h;
+                if (y < kWindowMin.y || y > kWindowMin.y + kWindowSize.y) continue;
+                for (int i = 0; i < v.nx; ++i) {
+                    const float x = kBoxMin.x + (static_cast<float>(i) + 0.5f) * h;
+                    if (x < kWindowMin.x || x > kWindowMin.x + kWindowSize.x) continue;
+                    sum += v.origin[i + v.strideJ * j + v.strideK * k];
+                    ++n;
+                }
+            }
+        }
+        return n > 0 ? static_cast<float>(sum / n) : 0.0f;
+    };
+    const float inner = kWindowMin.z + kWindowSize.z;
+    m_window.inside   = mean(inner, inner + 0.5f);
+    m_window.opening  = mean(kWindowMin.z, inner);
+    m_window.outside  = mean(kHouseMin.z - kClearAir, kWindowMin.z);
+    m_windowPeak.inside  = std::max(m_windowPeak.inside, m_window.inside);
+    m_windowPeak.opening = std::max(m_windowPeak.opening, m_window.opening);
+    m_windowPeak.outside = std::max(m_windowPeak.outside, m_window.outside);
 }
 
 // SMOKE_HOUSE_LOG: the sum of the density in every room and outside, so that the spread is measured, not guessed.
@@ -755,6 +914,13 @@ void HouseScene::LogRooms() const {
         }
     spdlog::info("[HouseScene] frame {}: living {:.0f} kitchen {:.0f} bedroom {:.0f} study {:.0f} outside {:.0f}", m_frame,
                  sum[0], sum[1], sum[2], sum[3], sum[4]);
+    if (m_windowTest)
+        spdlog::info("[HouseScene] window, mean density: room {:.4f} opening {:.4f} outside {:.4f}", m_window.inside,
+                     m_window.opening, m_window.outside);
+    for (const auto& object : m_objects)
+        if (object->Kind() == SceneObjectKind::Source && object->source.timed)
+            spdlog::info("[HouseScene] timer of {}: {:.2f} s left, {}", object->Name(), object->source.Remaining(),
+                         object->source.enabled ? "emitting" : "off");
 }
 
 void HouseScene::OnPostRender() {
@@ -802,10 +968,19 @@ std::shared_ptr<Mesh> HouseScene::BuildFanRegionMesh(const FanSettings& fan) {
 void HouseScene::DrawOverlays() {
     const Camera& camera = GetCamera();
     if (m_selected >= 0) {
-        glm::vec3 lo, hi;
-        m_objects[static_cast<std::size_t>(m_selected)]->WorldBounds(lo, hi);
-        m_outline.Draw(camera, lo, hi - lo, {1.0f, 0.85f, 0.2f});
+        const SceneObject& selected = *m_objects[static_cast<std::size_t>(m_selected)];
+        if (selected.Kind() == SceneObjectKind::Source) {
+            // D24: three thin circles instead of a filled ball, which looked like a thing the smoke comes out of.
+            if (m_showSourceMarker)
+                m_outline.DrawSphere(camera, selected.position, selected.source.radius,
+                                     selected.source.enabled ? glm::vec3(1.0f, 0.55f, 0.15f) : glm::vec3(0.4f));
+        } else {
+            glm::vec3 lo, hi;
+            selected.WorldBounds(lo, hi);
+            m_outline.Draw(camera, lo, hi - lo, {1.0f, 0.85f, 0.2f});
+        }
     }
+    if (m_windowTest) m_outline.Draw(camera, kWindowMin, kWindowSize, {0.15f, 0.55f, 1.0f});
     if (!m_overlayShader || !m_overlayShader->IsValid()) return;
 
     const GLboolean hadCull = glIsEnabled(GL_CULL_FACE);
@@ -832,13 +1007,9 @@ void HouseScene::DrawOverlays() {
     if (!m_windowsOpen) draw(m_glass.RenderMesh(), glm::mat4(1.0f), {0.70f, 0.85f, 1.0f}, 0.12f);
     for (const auto& object : m_objects) {
         switch (object->Kind()) {
-            case SceneObjectKind::Source:  // the sphere the smoke is injected into, only while it is being edited
-                if (m_selected < 0 || m_objects[static_cast<std::size_t>(m_selected)].get() != object.get()) break;
-                draw(object->RenderMesh(), object->Model(),
-                     object->source.enabled ? glm::vec3(1.0f, 0.55f, 0.15f) : glm::vec3(0.4f), 0.35f);
-                break;
+            case SceneObjectKind::Source: break;  // an outline, drawn above
             case SceneObjectKind::Fan:
-                if (m_showFanReach && object->fan.enabled) {
+                if (m_showFanReach && object->fan.enabled && !object->testObject) {
                     // Rotation without the object's scale: reach and radius are metres of their own.
                     const glm::vec3 face = object->LocalToWorld(kFanFaceOffset);
                     Transform reach;
