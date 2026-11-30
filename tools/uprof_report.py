@@ -498,11 +498,11 @@ def build_workloads(sessions):
             workloads.append(workload)
         workload["s"][session["kind"]] = index
     order = {name: position for position, name in enumerate(STAGE_ORDER)}
-    # The newest run of the final version on each grid is THE final version (gold on the page); older ones keep a date.
+    # The newest run of the final version on each grid is THE final version (marked on the page); older ones keep a date.
     final = [w for w in workloads if w["version"] == FINAL_VERSION and w["stage"] == "all" and w["obstacle"] == "none"]
     for w in final:
         w["final"] = w["run"] == max(x["run"] for x in final if x["grid"] == w["grid"])
-        w["label"] = (f"★ {w['grid']}³ Finalna optimizirana verzija" if w["final"]
+        w["label"] = (f"{w['grid']}³ Finalna optimizirana verzija" if w["final"]
                       else f"{w['grid']}³ · ista konfiguracija, starije mjerenje {w['run'][:10]}")
     workloads.sort(key=lambda w: (w["run"], order.get(w["stage"], len(order)), w["grid"]))
     return workloads
@@ -555,7 +555,7 @@ def print_summary(sessions):
                 print(f"          {item['s']:6.2f}%  {item['t']}")
 
 
-import uprof_report_extra  # noqa: E402  (the SIMD / OMP tab, the three levels and the gold marks)
+import uprof_report_extra  # noqa: E402  (the SIMD / OMP tab, the three levels and the marks of the final version)
 
 PAGE = r"""<!doctype html>
 <html lang="bs">

@@ -87,17 +87,14 @@ def load_levels(folder):
 
 
 CSS = """
-:root { --gold:#9a6b00; --goldbg:#fff0c2; --goldline:#d9a520; }
-@media (prefers-color-scheme: dark) { :root { --gold:#ffd36b; --goldbg:#3d3110; --goldline:#d9a520; } }
+:root { --final:#6d3fc4; }
+@media (prefers-color-scheme: dark) { :root { --final:#b9a0f5; } }
 nav { flex-wrap:wrap; }
-option.gold, select.gold { background:var(--goldbg); color:var(--gold); font-weight:700; }
-select.gold { border-color:var(--goldline); box-shadow:0 0 0 1px var(--goldline); }
-.seg button.gold { background:var(--goldbg); color:var(--gold); font-weight:700; }
-.seg button.gold.on { background:#d9a520; color:#1b1400; }
-.goldtag { display:inline-block; padding:1px 9px; border-radius:10px; background:var(--goldbg); color:var(--gold);
-           border:1px solid var(--goldline); font-weight:700; font-size:13px; white-space:nowrap; }
-tr.gold td { background:var(--goldbg); color:var(--gold); font-weight:600; }
-.card.goldcard { border:2px solid var(--goldline); }
+/* The final version is marked by the colour of its text only: no boxes, borders or backgrounds. */
+option, select.final option { color:var(--text); font-weight:400; }
+option.final, select.final option.final, select.final, .seg button.final, .final, tr.final td { color:var(--final); }
+.final, select.final, option.final { font-weight:600; }
+.seg button.final.on { color:#fff; }
 .st { float:right; margin-left:8px; } .st.used { color:var(--good); border-color:var(--good); } .st.no { color:var(--muted); }
 .card pre { white-space:pre; max-height:330px; overflow:auto; } .cards.wide { grid-template-columns:repeat(auto-fill, minmax(min(560px, 100%), 1fr)); }
 """
@@ -111,14 +108,14 @@ HTML = """
     Ubrzanja S su iz <code>docs/plan/PERF_LOG.md</code>, izmjerena na verziji koju unos navodi.</p></section>
   <section><h2>Dokaz: širina instrukcija po funkciji</h2>
     <div class="row"><span>Mreža</span><span class="seg" id="simdGrid"></span></div>
-    <p class="small muted">Iz profila <span class="goldtag">Finalne optimizirane verzije</span>: koliko uzoraka vremena svake funkcije pada na instrukcije te širine.</p>
+    <p class="small muted">Iz profila <span class="final">Finalne optimizirane verzije</span>: koliko uzoraka vremena svake funkcije pada na instrukcije te širine.</p>
     <div class="scroll"><table id="simdTable"></table></div><div class="legend" id="simdLegend"></div></section>
   <section><h2>OMP</h2></section><div class="cards wide" id="ompCards"></div>
   <section><h2>SIMD</h2></section><div class="cards wide" id="simdCards"></div>
 </div>
 <div class="tab" id="t-levels">
   <section><h2>Testovi kroz sva tri nivoa</h2>
-    <p>Sve na ovoj kartici je <span class="goldtag">Finalna optimizirana verzija</span>: red-black SOR (ω = 1.5, K = 6), topli start,
+    <p>Sve na ovoj kartici je <span class="final">Finalna optimizirana verzija</span>: red-black SOR (ω = 1.5, K = 6), topli start,
     6 niti koje spavaju. Nema poređenja s naivnom verzijom.</p><p class="small muted" id="lvNote"></p></section>
   <div class="cards" id="lvCards"></div>
   <section><h2>Vrijeme po fazama koraka</h2><div class="scroll"><table id="lvStages"></table></div></section>
@@ -138,25 +135,24 @@ HTML = """
 """
 
 JS = r"""
-// ---------- the final version: gold everywhere, SIMD / OMP tab, three levels (tools/uprof_report_extra.py) ----------
+// ---------- the final version: marked by its text colour, SIMD / OMP tab, three levels (tools/uprof_report_extra.py) ----------
 const FINAL_W = (g) => WL.find((w) => w.final && w.grid === g);
 const finalGrids = () => WL.filter((w) => w.final).map((w) => w.grid).sort((a, b) => a - b);
 let simdGridChoice = 64;
-function paintGold() {
-  document.querySelectorAll("#wsel option").forEach((o) => o.classList.toggle("gold", !!WL[+o.value].final));
-  el("wsel").classList.toggle("gold", !!W().final);
-  ["cmpA", "cmpB"].forEach((id) => { el(id).querySelectorAll("option").forEach((o) => o.classList.toggle("gold", o.value === DATA.finalVersion));
-    el(id).classList.toggle("gold", el(id).value === DATA.finalVersion); });
-  el("grVer").querySelectorAll("button").forEach((b) => b.classList.toggle("gold", b.dataset.v === DATA.finalVersion));
-  if (W().version === DATA.finalVersion) el("grGrid").querySelectorAll("button").forEach((b) => b.classList.add("gold"));
+function paintFinal() {
+  document.querySelectorAll("#wsel option").forEach((o) => o.classList.toggle("final", !!WL[+o.value].final));
+  el("wsel").classList.toggle("final", !!W().final);
+  ["cmpA", "cmpB"].forEach((id) => { el(id).querySelectorAll("option").forEach((o) => o.classList.toggle("final", o.value === DATA.finalVersion));
+    el(id).classList.toggle("final", el(id).value === DATA.finalVersion); });
+  el("grVer").querySelectorAll("button").forEach((b) => b.classList.toggle("final", b.dataset.v === DATA.finalVersion));
+  if (W().version === DATA.finalVersion) el("grGrid").querySelectorAll("button").forEach((b) => b.classList.add("final"));
   const names = {};
   WL.filter((w) => w.final).forEach((w) => Object.values(w.s).forEach((i) => { names[S[i].id] = 1; }));
-  el("allTable").querySelectorAll("tr").forEach((tr) => { const td = tr.querySelector("td"); if (td) tr.classList.toggle("gold", !!names[td.textContent]); });
-  el("allStacks").querySelectorAll("tr").forEach((tr) => { const td = tr.querySelector("td"); if (td) tr.classList.toggle("gold", !!names[td.title]); });
-  // The badge in the header is visible on every tab.
+  el("allTable").querySelectorAll("tr").forEach((tr) => { const td = tr.querySelector("td"); if (td) tr.classList.toggle("final", !!names[td.textContent]); });
+  el("allStacks").querySelectorAll("tr").forEach((tr) => { const td = tr.querySelector("td"); if (td) tr.classList.toggle("final", !!names[td.title]); });
+  // A warning in the header, visible on every tab. (The name of the final version is already in the list there.)
   let badge = "";
-  if (W().final) badge = ` <span class="goldtag">★ ${W().grid}³ Finalna optimizirana verzija</span>`;
-  else if (/d19cmp/.test(W().run)) badge = ` <span class="verdict bad">Imena funkcija i faze ove sesije nisu pouzdani</span>`;
+  if (/d19cmp/.test(W().run)) badge = ` <span class="verdict bad">Imena funkcija i faze ove sesije nisu pouzdani</span>`;
   el("kinds").innerHTML += badge;
   if (/d19cmp/.test(W().run)) el("kinds").title = "Program te sesije je ponovo izgrađen prije nego što su imena pročitana, pa adrese ne odgovaraju. Zbirni brojevi cijele sesije (CPI, keš, ms) ne zavise od imena.";
   else el("kinds").title = "";
@@ -164,13 +160,13 @@ function paintGold() {
 function renderSimd() {
   const status = {used: "koristi finalna verzija", other: "samo druga verzija", no: "nema efekta / ne koristi se"};
   const cards = (group) => DATA.examples.filter((x) => x.group === group).map((x) =>
-    `<div class="card${x.status === "used" ? " goldcard" : ""}"><span class="tag st ${x.status}">${status[x.status]}</span><h3>${esc(x.title)}</h3>`
+    `<div class="card"><span class="tag st ${x.status}">${status[x.status]}</span><h3>${esc(x.title)}</h3>`
     + `<p class="q"><code>${esc(x.where)}</code></p><pre>${esc(x.code)}</pre><div class="plain">${x.text}</div></div>`).join("");
   el("ompCards").innerHTML = cards("omp");
   el("simdCards").innerHTML = cards("simd");
   if (!FINAL_W(simdGridChoice)) simdGridChoice = finalGrids()[0];
   seg("simdGrid", finalGrids().map((g) => [g, g + "³ Finalna optimizirana verzija"]), simdGridChoice, (v) => { simdGridChoice = +v; render(); });
-  el("simdGrid").querySelectorAll("button").forEach((b) => b.classList.add("gold"));
+  el("simdGrid").querySelectorAll("button").forEach((b) => b.classList.add("final"));
   const w = FINAL_W(simdGridChoice), s = w && (ses(w, "time") || ses(w, "pmc"));
   if (!s) return;
   let rows = `<tr><th>Funkcija</th><th>Faza</th><th class="num">udio %</th>${WIDTH_SHORT.map((x) => `<th class="num wrap">${x}</th>`).join("")}<th style="width:22%"></th></tr>`;
@@ -187,12 +183,12 @@ function renderLevels() {
   const L = DATA.levels;
   if (!L) { el("lvNote").textContent = "Mjerenja nivoa nisu učitana."; return; }
   const grids = [64, 96, 128].filter((g) => L.grids[g]), T = (g, label) => (L.grids[g][label] || {}).total;
-  const title = (g) => `<span class="goldtag">★ ${g}³ Finalna optimizirana verzija</span>`;
+  const title = (g) => `<span class="final">${g}³ Finalna optimizirana verzija</span>`;
   const row = (cells, head) => `<tr>${cells.map((c, i) => head ? `<th class="${i ? "num wrap" : ""}">${c}</th>` : `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`;
   el("lvNote").innerHTML = `Protokol D10: Release, ${L.rounds.t6} naizmjeničnih rundi po 100 koraka poslije 10 koraka zagrijavanja, bez profilera. Prikazan je `
     + `<b>medijan medijana rundi</b>; nijedna runda nije izbačena. Sirovi podaci: <code>perf/rounds/${esc(L.folder)}/</code>. Apsolutna vremena važe samo za ovaj računar (PC-2, Ryzen 5 5500).`;
   el("lvCards").innerHTML = grids.map((g) => { const t = T(g, "t6"), c = g ** 3;
-    return `<div class="card goldcard"><h3>${title(g)}</h3><p class="q">${c.toLocaleString("de-DE")} ćelija</p>`
+    return `<div class="card"><h3>${title(g)}</h3><p class="q">${c.toLocaleString("de-DE")} ćelija</p>`
       + `<div class="big">${fmt(t.ms, 2)} <span class="unit">ms po koraku</span></div><div class="big">${fmt(1000 / t.ms, 0)} <span class="unit">koraka u sekundi</span></div>`
       + `<div class="plain">Obrađeno: <b>${fmt(c / t.ms / 1000, 1)}</b> miliona ćelija/s (${fmt(t.ms * 1e6 / c, 2)} ns po ćeliji)<br>`
       + `Medijani rundi: ${fmt(t.lo, 2)} do ${fmt(t.hi, 2)} ms<br>Najbrži / najsporiji korak: ${fmt(t.min, 2)} / ${fmt(t.max, 2)} ms<br>`
@@ -205,7 +201,7 @@ function renderLevels() {
   const counts = Object.keys(L.rounds).map((l) => +l.slice(1)).sort((a, b) => a - b);
   el("lvThreads").innerHTML = row(["Niti"].concat(grids.map((g) => title(g) + " ms / ubrzanje / efikasnost")), true)
     + counts.map((n) => row([n + (n === 6 ? " (finalna)" : "")].concat(grids.map((g) => { const x = T(g, "t" + n).ms, one = T(g, "t1").ms;
-      return `${fmt(x, 2)} / ${fmt(one / x, 2)}x / ${fmt(100 * one / x / n, 0)} %`; }))).replace("<tr>", n === 6 ? '<tr class="gold">' : "<tr>")).join("");
+      return `${fmt(x, 2)} / ${fmt(one / x, 2)}x / ${fmt(100 * one / x / n, 0)} %`; }))).replace("<tr>", n === 6 ? '<tr class="final">' : "<tr>")).join("");
   el("lvCells").innerHTML = row(["Mreža", "ćelija prema 64³", "vrijeme prema 64³", "ns po ćeliji", "milion ćelija/s"], true)
     + grids.map((g) => { const t = T(g, "t6").ms, c = g ** 3; return row([title(g), fmt(c / 64 ** 3, 2) + "x", fmt(t / T(64, "t6").ms, 2) + "x", fmt(t * 1e6 / c, 2), fmt(c / t / 1000, 1)]); }).join("");
   el("lvCounters").innerHTML = row(["Mreža", "CPI", "instrukcija/korak (mil.)", "ciklusa/korak (mil.)", "ciklusa/ćelija", "L1 pogodaka %", "iz L2 /1000", "iz L3 /1000", "iz RAM-a /1000", "pogrešnih grananja %"], true)
@@ -231,5 +227,5 @@ def extend_page(page):
     put('["cmp","Poređenje verzija"],', '["levels","Testovi kroz sva tri nivoa"],["simd","Korištenje SIMD i OMP"],["cmp","Poređenje verzija"],')
     put("// ---------- shell ----------", JS + "\n// ---------- shell ----------")
     put("const RENDER = {grade: renderGrade,", "const RENDER = {levels: renderLevels, simd: renderSimd, grade: renderGrade,")
-    put("  RENDER[state.tab]();\n", "  RENDER[state.tab]();\n  paintGold();\n")
+    put("  RENDER[state.tab]();\n", "  RENDER[state.tab]();\n  paintFinal();\n")
     return page

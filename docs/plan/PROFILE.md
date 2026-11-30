@@ -216,7 +216,7 @@ for v in m3 m3auto m4; do
 done
 ```
 
-**Izvještaj od 2026-11-30** (kartice "Testovi kroz sva tri nivoa" i "Korištenje SIMD i OMP", zlatna finalna verzija;
+**Izvještaj od 2026-11-30** (kartice "Testovi kroz sva tri nivoa" i "Korištenje SIMD i OMP", finalna verzija označena bojom teksta;
 `tools/uprof_report_extra.py`). Stare sesije se **prepisuju iz postojećeg HTML-a** (`--reuse`), jer se imena funkcija Release
 sesija čitaju iz `.exe` fajla, a on se ponovnom gradnjom mijenja. Zbog toga su imena i faze u sesijama `2026-11-17_d19cmp_*`
 pogrešni još od prvog `report_v2.html` (stranica to piše); zbirni brojevi tih sesija ne zavise od imena. Komanda iznad,
