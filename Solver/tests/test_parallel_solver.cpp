@@ -278,7 +278,8 @@ TEST_CASE("D19 step matches the pre-D19 serial step bit for bit") {
             smoke::SmokeState reference;
             reference.resize(c.grid);
             std::unique_ptr<smoke::ObstacleLists> lists;
-            const smoke::ObstacleGrid obstacleGrid = makeObstacles(c.grid);
+            // Only when used: makeObstacles would write outside the grid of a case it is skipped for (nz = 1).
+            const smoke::ObstacleGrid obstacleGrid = withObstacles ? makeObstacles(c.grid) : smoke::ObstacleGrid(c.grid);
             if (withObstacles) {
                 lists = std::make_unique<smoke::ObstacleLists>(smoke::buildObstacleLists(obstacleGrid, reference.density));
                 smoke::serial::enforceSolidVelocity(reference, *lists);
