@@ -83,10 +83,10 @@ private:
     void StepSimulation();   // one step with the current sources and fans, then the emission timers (D24)
     void ResetSimulation();  // clears the smoke and restarts the timers
     void RestartTimers();
+    bool AnySourceEmitting() const;
 
-    // ── Window test (D24): a repeatable run in which smoke leaves through one window ──
-    void StartWindowTest();
-    void EndWindowTest();
+    // ── Windows (D25): the same in every run, there is no separate window test any more ──
+    void AimFanAtWindow(SceneObject& fan);
     void MeasureWindow();
     void SetupWindowCamera();
     [[nodiscard]] float CellSize() const;
@@ -162,15 +162,14 @@ private:
     bool      m_showFanReach = true;
     bool      m_showSourceMarker = true;
 
-    // Window test (D24): the mean density in the room, in the opening of the wall and outside, last step and maximum.
+    // D25: the watched window: the mean density in the room, in the opening and outside, last step and maximum.
     struct WindowReading {
         float inside = 0.0f, opening = 0.0f, outside = 0.0f;
     };
-    bool          m_windowTest = false;
-    bool          m_windowsOpenBeforeTest = true;
-    glm::vec3     m_colorBeforeTest{0.8f};
-    float         m_ambientBeforeTest = 0.3f;
-    WindowReading m_window, m_windowPeak;
+    int           m_window = 1;  // index into kWindows (HouseScene.cpp)
+    bool          m_showWindowFrame = true;
+    WindowReading m_reading, m_readingPeak;
+    float         m_fadeRate = 0.05f;  // 1/s, SmokeParams::fadeRate while the windows are open and no source emits
 
     std::string m_message;
 

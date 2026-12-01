@@ -316,3 +316,20 @@ Izmjereno (PC-2, 2026-11-30, ćelija 0.075 m, `SMOKE_HOUSE_WINDOW=1 SMOKE_HOUSE_
 | 600 | 0.0212 | 0.0102 | 0.0083 | nije izmjereno |
 
 Dio dima ostaje u sobi i kruži kroz kuću. Vani se gasi blizu zida, jer je pojas zraka širok samo 1.2 m.
+
+---
+
+## 12. Prozor u običnoj simulaciji i blijeđenje dima (D25)
+
+**Prozor.** Režim "Test prozora" iz odjeljka 11 je uklonjen: gasio je korisnikove izvore i ventilatore, pa nije
+potvrđivao običnu simulaciju. Okvir, kamera i mjerenje gustine (soba, otvor, vani) sada rade stalno, za bilo koji od
+devet prozora. "Usmjeri prema prozoru" okreće ventilator prema najbližem prozoru sobe u kojoj stoji.
+
+**Blijeđenje.** Kutija solvera je zatvorena, a dim se gasio samo u `Outflow` ćelijama, pa je ostatak kružio kućom.
+`SmokeParams::fadeRate` poslije svakog koraka množi gustinu i toplotu s `1 / (1 + dt * a)` (disipacija, [Stam99]), a
+gustina ispod `fadeFloor` postaje 0. Zadano isključeno. Kuća ga uključuje samo kad su prozori otvoreni i nijedan izvor
+ne emituje, pa se širenje dok izvor radi ne mijenja. To je pojednostavljenje: dim blijedi i daleko od prozora.
+Zadano a = 0.05 1/s i prag 0.001 su izabrani računom: gustina 1 pada na prag za oko ln(1000) / a = 138 s
+simuliranog vremena, i bez izlaska kroz prozor. Izgled u sceni: nije izmjereno.
+
+Testovi: `Solver/tests/test_d25.cpp`.

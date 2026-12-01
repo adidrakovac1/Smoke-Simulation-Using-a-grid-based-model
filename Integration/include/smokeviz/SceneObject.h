@@ -85,8 +85,6 @@ public:
     FanSettings    fan;
     std::shared_ptr<Mesh> regionMesh;         ///< fans: the drawn jet, for the shape below (D23)
     glm::vec3             regionShape{0.0f};  ///< radius, reach, spread of regionMesh
-    bool           testObject        = false;  ///< added by the window test (D24), removed when it ends
-    bool           enabledBeforeTest = true;   ///< sources and fans: state to restore when the window test ends
     long long      item = -1;    ///< index of its RenderItem in the scene, -1 = not added yet
 
     /// The transform built from position, yaw, pitch and scale (M = T * R * S, the Renderer's order).

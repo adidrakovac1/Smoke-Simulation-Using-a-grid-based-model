@@ -25,6 +25,11 @@ constexpr Model kModels[] = {{"Stol", "table.obj"},        {"Stolica", "chair.ob
                              {"Kuhinjski element", "kitchen_counter.obj"}};
 constexpr int kModelCount = static_cast<int>(sizeof(kModels) / sizeof(kModels[0]));
 
+// The order of kWindows (HouseScene.cpp).
+constexpr const char* kWindowLabels[] = {"Juzni 1 (dnevna)",  "Juzni 2 (dnevna)",  "Juzni 3 (kuhinja)",
+                                         "Sjeverni 1 (spavaca)", "Sjeverni 2 (radna)", "Zapadni 1 (dnevna)",
+                                         "Zapadni 2 (spavaca)", "Istocni 1 (kuhinja)", "Istocni 2 (radna)"};
+
 constexpr const char* kObstacleModes[] = {"Puni", "Ljuska", "Porozni"};
 
 std::string HouseAsset(const char* file) { return std::string(SMOKE_ASSET_DIR) + "/house/" + file; }
@@ -79,22 +84,23 @@ void HouseScene::DrawPanel() {
     }
     ImGui::SameLine();
     if (ImGui::Checkbox("Prozori otvoreni", &m_windowsOpen)) m_obstaclesDirty = true;
-    // D24: a repeatable run that shows the smoke leaving through one window.
-    if (ImGui::Button(m_windowTest ? "Ponovi test prozora" : "Test prozora")) StartWindowTest();
-    if (m_windowTest) {
-        ImGui::SameLine();
-        if (ImGui::Button("Pogled na prozor")) SetupWindowCamera();
-        ImGui::SameLine();
-        const bool end = ImGui::Button("Zavrsi test");
-        for (const auto& object : m_objects)
-            if (object->testObject && object->Kind() == SceneObjectKind::Source)
-                ImGui::Text("Izvor: %s, jos %.1f s", object->source.enabled ? "emituje" : "ugasen",
-                            object->source.Remaining());
-        ImGui::Text("Gustina  soba %.3f  ->  otvor %.3f  ->  vani %.3f", m_window.inside, m_window.opening, m_window.outside);
-        ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_windowPeak.inside, m_windowPeak.opening,
-                    m_windowPeak.outside);
-        if (end) EndWindowTest();
+    // D25: the watched window, in the ordinary simulation: nothing here changes sources, fans or the smoke.
+    ImGui::SetNextItemWidth(170.0f);
+    if (ImGui::Combo("Prozor", &m_window, kWindowLabels, static_cast<int>(sizeof(kWindowLabels) / sizeof(kWindowLabels[0])))) {
+        m_reading     = {};
+        m_readingPeak = {};
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Pogled na prozor")) SetupWindowCamera();
+    ImGui::SameLine();
+    ImGui::Checkbox("Okvir", &m_showWindowFrame);
+    ImGui::Text("Gustina  soba %.3f  ->  otvor %.3f  ->  vani %.3f", m_reading.inside, m_reading.opening, m_reading.outside);
+    ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_readingPeak.inside, m_readingPeak.opening,
+                m_readingPeak.outside);
+    ImGui::SetNextItemWidth(170.0f);
+    ImGui::SliderFloat("Blijedjenje (1/s)", &m_fadeRate, 0.0f, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    if (m_fadeRate > 0.0f && m_windowsOpen && !AnySourceEmitting()) ImGui::TextUnformatted("Izvori ugaseni: preostali dim blijedi.");
+    else ImGui::TextDisabled("Blijedi kad su prozori otvoreni i svi izvori ugaseni.");
     ImGui::TextDisabled("Lijevi klik: odaberi i vuci. R: okreni 90. Delete: ukloni.");
     ImGui::TextDisabled("Desni klik + WASD: kamera (Space/Ctrl gore/dolje).");
     if (!m_message.empty()) ImGui::TextWrapped("%s", m_message.c_str());
@@ -279,6 +285,8 @@ void HouseScene::DrawFansTab() {
         if (done && object.fan.solid) m_obstaclesDirty = true;
         ImGui::SliderFloat("Radijus (m)", &object.fan.radius, 0.05f, 1.5f, "%.2f");
         if (ImGui::Button("Usmjeri prema vratima")) AimFanAtDoor(object);
+        ImGui::SameLine();
+        if (ImGui::Button("Usmjeri prema prozoru")) AimFanAtWindow(object);
         ImGui::SliderFloat("Sirenje mlaza", &object.fan.spread, 0.0f, 0.6f, "%.2f");
         ImGui::SliderFloat("Domet (m)", &object.fan.reach, 0.2f, 12.0f, "%.1f");
         ImGui::SliderFloat("Brzina zraka (m/s)", &object.fan.speed, 0.0f, 8.0f, "%.1f");
