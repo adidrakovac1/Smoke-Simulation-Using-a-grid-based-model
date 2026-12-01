@@ -9,10 +9,14 @@ namespace smoke {
 
 void ObstacleGrid::resize(const GridSize& size) {
     size_ = size;
+    moving_.clear();
     cells_.assign(size.valid() ? static_cast<std::size_t>(size.cells()) : 0, static_cast<std::uint8_t>(CellType::Fluid));
 }
 
-void ObstacleGrid::clear() { std::fill(cells_.begin(), cells_.end(), static_cast<std::uint8_t>(CellType::Fluid)); }
+void ObstacleGrid::clear() {
+    std::fill(cells_.begin(), cells_.end(), static_cast<std::uint8_t>(CellType::Fluid));
+    moving_.clear();
+}
 
 std::size_t ObstacleGrid::count(CellType type) const {
     return static_cast<std::size_t>(std::count(cells_.begin(), cells_.end(), static_cast<std::uint8_t>(type)));
@@ -86,19 +90,32 @@ VoxelizeStats voxelize(const TriangleMesh& mesh, const VoxelizeOptions& options,
 
     // Work array with one extra layer of cells around the interior (indices 0 .. n + 1). The extra layer is
     // "certainly outside" and is where the flood fill starts.
-    const std::size_t sx = static_cast<std::size_t>(g.nx) + 2, sy = static_cast<std::size_t>(g.ny) + 2,
-                      sz = static_cast<std::size_t>(g.nz) + 2;
-    auto index = [sx, sy](int i, int j, int k) {
-        return static_cast<std::size_t>(i) + sx * (static_cast<std::size_t>(j) + sy * static_cast<std::size_t>(k));
+    // D23: it covers only the mesh's bounds (clipped to the box) plus that layer, so a chair in a house costs a
+    // chair, not a house. Same cells as with the whole box: everything beyond the bounds is outside anyway.
+    const double half = std::max(0.5, static_cast<double>(options.shellHalfThickness));
+    const int    last[3] = {g.nx, g.ny, g.nz};
+    float        meshLo[3], meshHi[3];
+    if (!meshBounds(mesh, meshLo, meshHi)) return stats;
+    int lo0[3], hi0[3];  // the work array holds the cells lo0 .. hi0 of every axis
+    for (int axis = 0; axis < 3; ++axis) {
+        const double a = 0.5 + static_cast<double>(meshLo[axis]) * last[axis] - half;
+        const double b = 0.5 + static_cast<double>(meshHi[axis]) * last[axis] + half;
+        lo0[axis] = std::max(0, static_cast<int>(std::ceil(std::clamp(a, -1.0e6, 1.0e6))) - 1);
+        hi0[axis] = std::min(last[axis] + 1, static_cast<int>(std::floor(std::clamp(b, -1.0e6, 1.0e6))) + 1);
+        if (lo0[axis] > hi0[axis]) return stats;  // completely outside the box
+    }
+    const std::size_t sx = static_cast<std::size_t>(hi0[0] - lo0[0] + 1), sy = static_cast<std::size_t>(hi0[1] - lo0[1] + 1),
+                      sz = static_cast<std::size_t>(hi0[2] - lo0[2] + 1);
+    auto index = [&](int i, int j, int k) {
+        return static_cast<std::size_t>(i - lo0[0]) +
+               sx * (static_cast<std::size_t>(j - lo0[1]) + sy * static_cast<std::size_t>(k - lo0[2]));
     };
     enum : std::uint8_t { kUnknown = 0, kSurface = 1, kOutside = 2 };
     std::vector<std::uint8_t> mark(sx * sy * sz, kUnknown);
 
     // 1. Surface: every cell a triangle passes through. Box coordinate x in [0,1] becomes the cell coordinate
     //    0.5 + x * nx, in which cell i is the cube [i - 0.5, i + 0.5] (the convention of Sources.cpp).
-    const double half = std::max(0.5, static_cast<double>(options.shellHalfThickness));
     const double scale[3] = {static_cast<double>(g.nx), static_cast<double>(g.ny), static_cast<double>(g.nz)};
-    const int    last[3]  = {g.nx, g.ny, g.nz};
     for (std::size_t t = 0; t < mesh.triangleCount(); ++t) {
         Vec3 corner[3];
         for (int c = 0; c < 3; ++c) {
@@ -144,36 +161,38 @@ VoxelizeStats voxelize(const TriangleMesh& mesh, const VoxelizeOptions& options,
                 stack.push_back(index(i, j, k));
             }
         };
-        for (int k = 0; k <= g.nz + 1; ++k)
-            for (int j = 0; j <= g.ny + 1; ++j)
-                for (int i = 0; i <= g.nx + 1; ++i)
-                    if (i == 0 || j == 0 || k == 0 || i == g.nx + 1 || j == g.ny + 1 || k == g.nz + 1) visit(i, j, k);
+        for (int k = lo0[2]; k <= hi0[2]; ++k)
+            for (int j = lo0[1]; j <= hi0[1]; ++j)
+                for (int i = lo0[0]; i <= hi0[0]; ++i)
+                    if (i == lo0[0] || j == lo0[1] || k == lo0[2] || i == hi0[0] || j == hi0[1] || k == hi0[2])
+                        visit(i, j, k);
         while (!stack.empty()) {
             const std::size_t current = stack.back();
             stack.pop_back();
-            const int i = static_cast<int>(current % sx);
-            const int j = static_cast<int>((current / sx) % sy);
-            const int k = static_cast<int>(current / (sx * sy));
-            if (i > 0) visit(i - 1, j, k);
-            if (i < g.nx + 1) visit(i + 1, j, k);
-            if (j > 0) visit(i, j - 1, k);
-            if (j < g.ny + 1) visit(i, j + 1, k);
-            if (k > 0) visit(i, j, k - 1);
-            if (k < g.nz + 1) visit(i, j, k + 1);
+            const int i = lo0[0] + static_cast<int>(current % sx);
+            const int j = lo0[1] + static_cast<int>((current / sx) % sy);
+            const int k = lo0[2] + static_cast<int>(current / (sx * sy));
+            if (i > lo0[0]) visit(i - 1, j, k);
+            if (i < hi0[0]) visit(i + 1, j, k);
+            if (j > lo0[1]) visit(i, j - 1, k);
+            if (j < hi0[1]) visit(i, j + 1, k);
+            if (k > lo0[2]) visit(i, j, k - 1);
+            if (k < hi0[2]) visit(i, j, k + 1);
         }
     }
 
     // 3. Write the result into the grid.
     const CellType type = options.mode == ObstacleMode::Porous ? CellType::Porous : CellType::Solid;
-    for (int k = 1; k <= g.nz; ++k)
-        for (int j = 1; j <= g.ny; ++j)
-            for (int i = 1; i <= g.nx; ++i) {
+    for (int k = std::max(1, lo0[2]); k <= std::min(g.nz, hi0[2]); ++k)
+        for (int j = std::max(1, lo0[1]); j <= std::min(g.ny, hi0[1]); ++j)
+            for (int i = std::max(1, lo0[0]); i <= std::min(g.nx, hi0[0]); ++i) {
                 const std::uint8_t cell   = mark[index(i, j, k)];
                 const bool         inside = options.mode != ObstacleMode::Shell && cell == kUnknown;
                 if (inside) ++stats.interiorCells;
                 if (cell != kSurface && !inside) continue;
                 if (grid.at(i, j, k) == CellType::Solid) continue;  // an earlier solid object stays solid
                 grid.set(i, j, k, type);
+                if (options.moving && type == CellType::Solid) grid.setMoving(i, j, k);
             }
     stats.closed = stats.interiorCells > 0;
     return stats;

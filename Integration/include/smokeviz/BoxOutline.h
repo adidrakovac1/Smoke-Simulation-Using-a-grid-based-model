@@ -23,8 +23,13 @@ public:
 
     bool Init(const std::string& shaderDir);
     void Draw(const Camera& camera, const glm::vec3& boxMin, const glm::vec3& boxSize, const glm::vec3& color) const;
+    /// Three thin circles (one per axis) around a sphere: a marker that does not cover the smoke (D24).
+    void DrawSphere(const Camera& camera, const glm::vec3& centre, float radius, const glm::vec3& color) const;
 
 private:
+    void DrawLines(const Camera& camera, const glm::vec3& boxMin, const glm::vec3& boxSize, const glm::vec3& color,
+                   int first, int count) const;
+
     std::unique_ptr<ShaderProgram> m_shader;
     uint32_t                       m_vao = 0;
     uint32_t                       m_vbo = 0;

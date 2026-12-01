@@ -172,7 +172,7 @@ Koliki dio razlike otpada na samu površinu prepreke, nije razdvojeno.
 - **Klizanje bez trenja.** Tangencijalna brzina se kopira (kao na zidovima kutije), pa površina ne koči strujanje
   uz sebe.
 - **Jedan par koeficijenata** (σ, φ) vrijedi za sve porozne ćelije u kutiji.
-- **Nepomične prepreke.** Predmet koji se kreće bi tražio ponovnu voxelizaciju i brzinu površine različitu od nule.
+- **Jedna pokretna prepreka** odjednom, bez rotacione brzine (D23, odjeljak 10); ostale su nepomične.
 - **Vrijednosti σ i φ nisu izmjerene ni preuzete iz literature**: to su parametri koje korisnik podešava
   (`TODO(measure)` ako zatreba fizički smisao, npr. propusnost stvarne tkanine).
 
@@ -247,3 +247,89 @@ Petlje po listama diraju dakle oko 1% ćelija, dok jezgra (Jacobi, advekcija, si
 
 Nije izmjereno: tih računar, trošak po ćeliji liste, predmeti koji zauzimaju veći dio kutije, i sama
 voxelizacija (radi se jednom, izvan koraka).
+
+---
+
+## 9. Više objekata u jednoj kutiji: kuća (odluka D22, 2026-11-21)
+
+- `voxelize()` dodaje ćelije u mrežu koja već postoji, pa se svi objekti scene kuće voxeliziraju u **jedan**
+  `ObstacleGrid`: unutrašnji zidovi, sav namještaj (svaki sa svojim načinom: puni, ljuska ili porozni) i
+  ventilatori kojima je uključeno "Kućište je prepreka". Zatim jedan `setObstacles` (`HouseScene::RebuildObstacles`).
+- Vanjski zidovi, pod i plafon kuće se **ne** voxeliziraju: unutrašnjost kuće je tačno kutija solvera, a zidovi
+  kutije su u solveru već čvrsti (odjeljak 4). Model kuće ih samo crta.
+- Unutrašnji zidovi su debeli 0.25 m. Voxelizacija ih daje kao 4 do 5 čvrstih ćelija na ćeliji 0.10, 0.075 i
+  0.06 m, a otvori vrata ostaju prohodni (provjera 2026-11-21 probnim programom koji učita svaki model kroz
+  `loadObj` i voxelizira ga). To je iznad granice od dvije ćelije iz odjeljka 5.
+- Svi modeli su zatvoreni kvadri (`tools/make_house_meshes.py`). Kvadri koji se preklapaju ne smetaju, jer se
+  unutrašnjost puni "poplavom" izvana, a ne brojanjem presjeka (odjeljak 2.4).
+- Prepreke se ponovo grade tek kad se pusti miš ili završi izmjena u panelu, ne dok se objekat vuče: na
+  0.075 m to traje oko 85 ms (zidovi + 8 komada namještaja, log 2026-11-21).
+
+---
+
+## 10. Pokretna prepreka, prozori i otvoreni zrak (D23)
+
+**Brzina površine.** Nepomičan zid traži da je normalna brzina na površini 0, pa čvrsta ćelija dobija `-u`.
+Površina koja se kreće brzinom U traži da je sredina jednaka U: `(u_cvrsta + u_fluid) / 2 = U`, tj.
+`u_cvrsta = 2U - u_fluid` (samo normalna komponenta; `reflectVelocityIntoSolids`). Unutrašnjost ima brzinu U.
+Pritisak zato gura zrak ispred predmeta i vuče ga iza njega. Za U = 0 formula je stara, bit po bit.
+
+**Vuča u kući** (`HouseScene::AdvanceMove`). Predmet prati miš najviše `m_moveSpeedLimit` (2 m/s, manje od dvije
+ćelije po koraku; izabrano probom), a `U = pomak / dt`. Svaki korak se ponovo voxelizira samo taj predmet (voxelizer
+radi samo u njegovom okviru), ostalo je zapamćeno. Ćelije koje predmet oslobodi dobijaju prosjek susjeda i brzinu
+predmeta (`fillUncoveredCells`), inače bi iza njega ostala rupa. Dim u ćelijama koje predmet zauzme se gubi.
+
+**Cijena.** Gruba provjera (PC-2, nije unos u PERF_LOG): oko 10 ms po koraku dok se vuče, od toga ispod 1 ms
+voxelizacija, ostalo `setObstacles`. Nisu pomogli: preskakanje unutrašnjih ćelija i rezervisanje lista (i dalje 9 do 12 ms).
+
+**Prozori.** Kutija solvera je kuća i još 1.2 m zraka sa sve četiri strane (oko 1.5 puta više ćelija). Vanjski zidovi
+su prepreke s rupama. Dalje od 0.65 m od unutrašnje strane zida su `Outflow` ćelije: zrak prolazi, dim i toplota se
+gase, `x *= 1 / (1 + dt * rate)`. Kutija ostaje zatvorena, pa se projekcija ne mijenja: zrak izlazi i ulazi kroz
+prozore. Zatvoren prozor je staklo debelo kao zid; tanje (2 do 3 ćelije) povratni trag advekcije preskoči.
+
+**Ograničenja.** Na 7.5 cm trag slijedi grubi oblik predmeta (noge stolice su jedna do dvije ćelije). Vrh kutije je
+na visini plafona, pa se dim vani ne diže iznad 3 m. Vrijednosti 0.65 m i 3 1/s su izabrane probom.
+
+Testovi: `Solver/tests/test_d23.cpp`.
+
+---
+
+## 11. Tajmer izvora i test prozora (D24)
+
+**Tajmer.** `SourceSettings::Advance(dt)` se zove poslije svakog koraka (`HouseScene::StepSimulation`) i broji vrijeme
+simulacije, ne stvarno vrijeme, pa je isti prolaz na svakom računaru isti. Emisija traje do koraka najbližeg zadanom
+trajanju. Po isteku se gasi samo izvor: polja se ne diraju, dim se dalje kreće i blijedi. `Reset` i promjena
+rezolucije vraćaju odbrojavanje na početak; u pauzi stoji.
+
+**Test prozora.** Dugme "Test prozora" otvara prozore, gasi ostale izvore i ventilatore i postavlja jedan izvor (10 s)
+i ventilator (1.2 m/s) prema drugom južnom prozoru, uz tamni dim i kameru vani. Plavi okvir je otvor u zidu. Panel
+piše srednju gustinu u tri kutije s presjekom otvora: 0.5 m sobe ispred prozora, sam otvor (debljina zida) i zrak
+vani do mjesta gdje počinje gašenje. "Zavrsi test" vraća prethodno stanje. Mjesta, brzina i trajanje su izabrani probom.
+
+Izmjereno (PC-2, 2026-11-30, ćelija 0.075 m, `SMOKE_HOUSE_WINDOW=1 SMOKE_HOUSE_LOG=1`):
+
+| frejm | soba | otvor | vani | zatvoreno: soba / otvor / vani |
+|--:|--:|--:|--:|:--|
+| 100 (izvor radi) | 0.3119 | 0.1993 | 0.1403 | 0.3483 / 0 / 0 |
+| 200 (izvor ugašen) | 0.0554 | 0.0623 | 0.0622 | 0.0686 / 0 / 0 |
+| 300 | 0.0251 | 0.0217 | 0.0109 | 0.0212 / 0 / 0 |
+| 600 | 0.0212 | 0.0102 | 0.0083 | nije izmjereno |
+
+Dio dima ostaje u sobi i kruži kroz kuću. Vani se gasi blizu zida, jer je pojas zraka širok samo 1.2 m.
+
+---
+
+## 12. Prozor u običnoj simulaciji i blijeđenje dima (D25)
+
+**Prozor.** Režim "Test prozora" iz odjeljka 11 je uklonjen: gasio je korisnikove izvore i ventilatore, pa nije
+potvrđivao običnu simulaciju. Okvir, kamera i mjerenje gustine (soba, otvor, vani) sada rade stalno, za bilo koji od
+devet prozora. "Usmjeri prema prozoru" okreće ventilator prema najbližem prozoru sobe u kojoj stoji.
+
+**Blijeđenje.** Kutija solvera je zatvorena, a dim se gasio samo u `Outflow` ćelijama, pa je ostatak kružio kućom.
+`SmokeParams::fadeRate` poslije svakog koraka množi gustinu i toplotu s `1 / (1 + dt * a)` (disipacija, [Stam99]), a
+gustina ispod `fadeFloor` postaje 0. Zadano isključeno. Kuća ga uključuje samo kad su prozori otvoreni i nijedan izvor
+ne emituje, pa se širenje dok izvor radi ne mijenja. To je pojednostavljenje: dim blijedi i daleko od prozora.
+Zadano a = 0.05 1/s i prag 0.001 su izabrani računom: gustina 1 pada na prag za oko ln(1000) / a = 138 s
+simuliranog vremena, i bez izlaska kroz prozor. Izgled u sceni: nije izmjereno.
+
+Testovi: `Solver/tests/test_d25.cpp`.

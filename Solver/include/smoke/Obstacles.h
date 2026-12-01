@@ -11,8 +11,9 @@ namespace smoke {
 /// What a grid cell is made of (docs/plan/OBSTACLES.md).
 ///   Fluid   air and smoke move through it (the default);
 ///   Solid   part of an obstacle: no flow, no smoke;
+///   Outflow air moves freely, smoke and heat fade away (D23: the open air outside the windows);
 ///   Porous  air passes but is slowed down (e.g. a blanket); smoke can optionally be filtered.
-enum class CellType : std::uint8_t { Fluid = 0, Solid = 1, Porous = 2 };
+enum class CellType : std::uint8_t { Fluid = 0, Solid = 1, Porous = 2, Outflow = 3 };
 
 /// The type of every INTERIOR cell of the grid. Indices are the solver's interior indices:
 /// i in [1, nx], j in [1, ny], k in [1, nz]. The walls of the box are not stored here; they are the ghost layer.
@@ -45,6 +46,18 @@ public:
     /// Smoke filtering of the porous cells, phi in 1/s: every step the density there is multiplied by
     /// 1 / (1 + dt * phi). 0 = smoke passes unchanged.
     float porousDensityFilter = 0.0f;
+    /// D23: fade rate of the Outflow cells, 1/s: density *= 1 / (1 + dt * rate), the same for the heat.
+    float outflowRate = 0.0f;
+
+    /// D23: solid cells of the moving body (one per grid: the object being dragged) and its velocity in cells/s.
+    /// Air touching the body moves with it (normal to its surface). No marked cell = nothing moves.
+    float bodyVelocity[3] = {0.0f, 0.0f, 0.0f};
+    void  setMoving(int i, int j, int k) {
+        if (moving_.empty()) moving_.assign(cells_.size(), 0);
+        moving_[index(i, j, k)] = 1;
+    }
+    bool isMoving(int i, int j, int k) const { return !moving_.empty() && moving_[index(i, j, k)] != 0; }
+    bool hasMoving() const { return !moving_.empty(); }
 
 private:
     std::size_t index(int i, int j, int k) const {
@@ -55,6 +68,7 @@ private:
 
     GridSize                  size_{0, 0, 0};
     std::vector<std::uint8_t> cells_;
+    std::vector<std::uint8_t> moving_;  // empty when nothing moves
 };
 
 /// A triangle mesh: three floats per vertex, three vertex indices per triangle.
@@ -82,6 +96,8 @@ struct VoxelizeOptions {
     /// layer at least two cells thick, which the pressure treatment needs for thin solid walls
     /// (docs/plan/OBSTACLES.md, "Poznata slabost").
     float shellHalfThickness = 0.5f;
+    /// D23: mark the solid cells of this mesh as the moving body (ObstacleGrid::bodyVelocity).
+    bool moving = false;
 };
 
 struct VoxelizeStats {

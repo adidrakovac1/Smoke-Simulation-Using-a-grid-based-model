@@ -92,7 +92,14 @@ SlabRange addSourcesSlab(SmokeState& state, const SmokeParams& params, float dt,
 void applyBuoyancy(SmokeState& state, const SmokeParams& params, float dt, SlabRange range);
 void applyBuoyancySlab(SmokeState& state, const SmokeParams& params, float dt, SlabRange range);
 
-/// 2. Forces: buoyancy and optional vorticity confinement (docs/plan/MATH.md, section 3).
+/// D22: true when at least one of the first fanCount fans can push (strength, size and direction non-zero).
+bool anyFanActive(const SmokeParams& params);
+/// D22: fans, u += dt * strength * (1 - a / reach) * n inside each fan's cylinder (SmokeParams.h, SmokeFan), for the
+/// planes of `range`, without the ghost layer (the caller refreshes u, v, w).
+void applyFansSlab(SmokeState& state, const SmokeParams& params, float dt, SlabRange range,
+                   const ObstacleLists* obstacles = nullptr);
+
+/// 2. Forces: buoyancy, fans (D22) and optional vorticity confinement (docs/plan/MATH.md, section 3).
 void applyForces(SmokeState& state, const SmokeParams& params, float dt, SlabRange range);
 /// Add Fedkiw et al. vorticity confinement to the velocity field. A non-positive epsilon disables it.
 /// `isa`: see KernelIsa (AVX2 build since M4-020); returns false only when the requested build is not available.
@@ -191,5 +198,13 @@ void clearSolidScalars(SmokeState& state, float ambientTemperature, const Obstac
 void applyPorousDrag(SmokeState& state, float dt, const ObstacleLists& obstacles);
 /// Density in porous cells *= 1 / (1 + dt * phi).
 void applyPorousFilter(SmokeState& state, float dt, const ObstacleLists& obstacles);
+/// D23: smoke and heat fade in the Outflow cells, x *= 1 / (1 + dt * rate) (heat towards the ambient value).
+void applyOutflow(SmokeState& state, float ambientTemperature, float dt, const ObstacleLists& obstacles);
+/// D25: smoke and heat fade in every cell of the planes of `range` (SmokeParams::fadeRate, fadeFloor). Every cell
+/// reads and writes only itself; the caller refreshes the ghost layer.
+void applyFadeSlab(SmokeState& state, const SmokeParams& params, float dt, SlabRange range);
+/// D23: gives the cells a moving body has just left (solid in `before`, not in `after`) the mean density and
+/// temperature of their neighbours and the velocity of the body, instead of the empty hole it would leave.
+void fillUncoveredCells(SmokeState& state, const ObstacleLists& before, const ObstacleLists& after);
 
 } // namespace smoke::serial
