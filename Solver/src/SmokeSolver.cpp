@@ -182,6 +182,7 @@ void runStep(SmokeState& st, const SmokeParams& params, const ObstacleLists* obs
     });
     if (mine) {
         correctVelocityAndAdvectScalars(st, dt, slab);
+        applyFadeSlab(st, params, dt, slab);  // D25; off by default
         if (!obstacles) setVelocityBoundarySlab(st, slab);
         setBoundarySlab(st.density, BoundaryKind::Scalar, slab);
         setBoundarySlab(st.temperature, BoundaryKind::Scalar, slab);

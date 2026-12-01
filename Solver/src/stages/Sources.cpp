@@ -93,4 +93,19 @@ SlabRange addSourcesSlab(SmokeState& state, const SmokeParams& params, float dt,
     return touched;
 }
 
+void applyFadeSlab(SmokeState& state, const SmokeParams& params, float dt, SlabRange range) {
+    if (!(params.fadeRate > 0.0f)) return;
+    const GridSize g      = state.density.size();
+    const float    factor = 1.0f / (1.0f + dt * params.fadeRate);
+    for (int k = range.k0; k < range.k1; ++k)
+        for (int j = 1; j <= g.ny; ++j)
+            for (int i = 1; i <= g.nx; ++i) {
+                float&      density     = state.density.at(i, j, k);
+                float&      temperature = state.temperature.at(i, j, k);
+                const float faded       = density * factor;
+                density     = faded < params.fadeFloor ? 0.0f : faded;
+                temperature = params.ambientTemp + (temperature - params.ambientTemp) * factor;
+            }
+}
+
 } // namespace smoke::serial

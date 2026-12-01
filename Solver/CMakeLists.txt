@@ -188,6 +188,7 @@ if(SMOKE_BUILD_CLI OR SMOKE_BUILD_TESTS)
     tests/test_forces.cpp
     tests/test_vorticity.cpp
     tests/test_d23.cpp
+    tests/test_d25.cpp
     tests/test_projection.cpp
     tests/test_stability.cpp
     tests/test_obstacles.cpp

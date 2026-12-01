@@ -200,6 +200,9 @@ void applyPorousDrag(SmokeState& state, float dt, const ObstacleLists& obstacles
 void applyPorousFilter(SmokeState& state, float dt, const ObstacleLists& obstacles);
 /// D23: smoke and heat fade in the Outflow cells, x *= 1 / (1 + dt * rate) (heat towards the ambient value).
 void applyOutflow(SmokeState& state, float ambientTemperature, float dt, const ObstacleLists& obstacles);
+/// D25: smoke and heat fade in every cell of the planes of `range` (SmokeParams::fadeRate, fadeFloor). Every cell
+/// reads and writes only itself; the caller refreshes the ghost layer.
+void applyFadeSlab(SmokeState& state, const SmokeParams& params, float dt, SlabRange range);
 /// D23: gives the cells a moving body has just left (solid in `before`, not in `after`) the mean density and
 /// temperature of their neighbours and the velocity of the body, instead of the empty hole it would leave.
 void fillUncoveredCells(SmokeState& state, const ObstacleLists& before, const ObstacleLists& after);

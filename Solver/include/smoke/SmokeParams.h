@@ -80,6 +80,10 @@ struct SmokeParams {
     int                                      extraSourceCount = 0;
     std::array<SmokeFan, kMaxFans>           fans{};          // used: the first fanCount
     int                                      fanCount = 0;
+    // D25: smoke and heat fade in the whole box, x *= 1 / (1 + dt * fadeRate) after every step (the dissipation
+    // term of Stam 1999), and a density below fadeFloor becomes exactly 0. fadeRate = 0: off (the reference).
+    float fadeRate  = 0.0f;  // 1/s
+    float fadeFloor = 0.0f;
 };
 
 } // namespace smoke
