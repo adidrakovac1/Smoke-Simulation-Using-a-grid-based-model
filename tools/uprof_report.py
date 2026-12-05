@@ -487,7 +487,7 @@ def build_workloads(sessions):
             version = version_label(session["version"])[0]
             # Runs named <date>_ver_<version> (and since D19/D20 <date>_d19cmp_... / <date>_d20cpi_...) were
             # collected together to compare versions: same "vset" (the date).
-            vset = re.match(r"(.*?)_(?:ver|d19cmp|d20cpi)_\w+$", run)
+            vset = re.match(r"(.*?)_(?:(?:ver|d19cmp|d20cpi)_\w+|nivoi)$", run)
             label = f"{session['grid']}³ · {stage} · {obstacle} · {version} · {run}"
             if session["version"] == FINAL_VERSION and session["stage"] == "all" and session["obstacle"] == "none":
                 label = f"{session['grid']}³ · finalna optimizirana verzija"
@@ -498,6 +498,12 @@ def build_workloads(sessions):
             workloads.append(workload)
         workload["s"][session["kind"]] = index
     order = {name: position for position, name in enumerate(STAGE_ORDER)}
+    # The newest run of the final version on each grid is THE final version (marked on the page); older ones keep a date.
+    final = [w for w in workloads if w["version"] == FINAL_VERSION and w["stage"] == "all" and w["obstacle"] == "none"]
+    for w in final:
+        w["final"] = w["run"] == max(x["run"] for x in final if x["grid"] == w["grid"])
+        w["label"] = (f"{w['grid']}³ Finalna optimizirana verzija" if w["final"]
+                      else f"{w['grid']}³ · ista konfiguracija, starije mjerenje {w['run'][:10]}")
     workloads.sort(key=lambda w: (w["run"], order.get(w["stage"], len(order)), w["grid"]))
     return workloads
 
@@ -548,6 +554,8 @@ def print_summary(sessions):
             for item in sorted(function["ins"], key=lambda item: -item["s"])[:6]:
                 print(f"          {item['s']:6.2f}%  {item['t']}")
 
+
+import uprof_report_extra  # noqa: E402  (the SIMD / OMP tab, the three levels and the marks of the final version)
 
 PAGE = r"""<!doctype html>
 <html lang="bs">
@@ -1729,10 +1737,19 @@ def main():
     parser.add_argument("--summary", action="store_true", help="print a text summary instead of writing HTML")
     parser.add_argument("--results", default=str(Path(__file__).resolve().parent.parent / "perf" / "results.csv"),
                         help="perf/results.csv, for the speedups measured by protocol D10 (default: the repository's file)")
+    parser.add_argument("--reuse", default=None, help="an earlier page: its sessions are copied unchanged. Addresses of "
+                        "a Release session are named from the .exe, which a rebuild replaces, so old sessions must not be read again")
+    parser.add_argument("--levels", default=None, help="perf/rounds folder of the final version on 64^3, 96^3 and 128^3")
     args = parser.parse_args()
 
+    reused = None
+    if args.reuse:
+        text = Path(args.reuse).read_text(encoding="utf-8")
+        reused = json.JSONDecoder().raw_decode(text[text.index('{"sessions"'):])[0]
+        groups = {info["group"] for info in reused["infos"]}
+        args.folders = [f for f in args.folders if Path(f).name not in groups]
     sessions, infos = load_all(args.folders)
-    if not sessions:
+    if not sessions and not reused:
         print("no sessions with report.csv found", file=sys.stderr)
         return 1
     if args.summary:
@@ -1742,10 +1759,12 @@ def main():
     from datetime import datetime
     for session in sessions:
         for function in session["functions"]:
-            del function["classes"]     # the page computes them from the instructions
+            function.pop("classes", None)     # the page computes them from the instructions
             # Most counter cells are zero: write them as 0, not 0.0 (the page is a few megabytes).
             for item in function["ins"]:
                 item["v"] = [int(value) if value is not None and value == int(value) else value for value in item["v"]]
+    if reused:
+        sessions, infos = reused["sessions"] + sessions, reused["infos"] + infos
     # Versions in a fixed order: M3, M3 + auto-vectorization, M4, then D19 by threads, then D20.
     def version_order(vid):
         fixed = ["m3", "m3auto", "m4", "m4_rel"]
@@ -1757,9 +1776,11 @@ def main():
     versions = [{"id": vid, "short": version_label(vid)[0], "long": version_label(vid)[1]} for vid in version_ids]
     payload = {"sessions": sessions, "infos": infos, "workloads": build_workloads(sessions), "classes": CLASS_NAMES,
                "widths": WIDTH_NAMES, "official": load_official(args.results), "versions": versions,
-               "finalVersion": FINAL_VERSION, "previousVersion": PREVIOUS_VERSION}
+               "finalVersion": FINAL_VERSION, "previousVersion": PREVIOUS_VERSION,
+               "examples": uprof_report_extra.code_examples(Path(__file__).resolve().parent.parent),
+               "levels": uprof_report_extra.load_levels(args.levels) if args.levels else None}
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    page = PAGE.replace("__GENERATED__", html.escape(datetime.now().strftime("%Y-%m-%d %H:%M"))).replace("__DATA__", data)
+    page = uprof_report_extra.extend_page(PAGE).replace("__GENERATED__", html.escape(datetime.now().strftime("%Y-%m-%d %H:%M"))).replace("__DATA__", data)
     output = Path(args.output) if args.output else Path(args.folders[0]) / "report.html"
     output.write_text(page, encoding="utf-8")
     print(f"written: {output} ({output.stat().st_size // 1024} KiB, {len(sessions)} sessions,"
