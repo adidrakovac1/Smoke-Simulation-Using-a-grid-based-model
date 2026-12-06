@@ -277,6 +277,12 @@ sad paraleliziramo, nego da ne ugrađujemo prepreke:
    `correctVelocityAndAdvectScalars` (Advection.cpp: gradijent pritiska + advekcija skalara). Stare funkcije faza
    (`project`, `applyVorticityConfinement`, ...) ostaju nepromijenjene: koriste ih testovi, `smoke_lab`, `smoke_prof
    --version m4` i `smoke_bench --convergence`, a test poredi novi korak sa starim bit po bit.
+   **D26 (2026-12-06), zamjenjuje niti iz D19:** umjesto `parallelRun` korak je jedna `#pragma omp parallel
+   num_threads(T)` regija; `Team` se gradi iz `omp_get_thread_num()` / `omp_get_num_threads()`, `Team::sync()` je
+   `#pragma omp barrier`, a petlje po listama prepreka idu u `#pragma omp single` (jedna nit, barijera na kraju).
+   Podjela po slojevima (`slabOf` u `SmokeSolver.cpp`) i redoslijed su isti, pa je i rezultat isti. `ThreadPool.h` je
+   obrisan; vezanje niti za jezgra (`pinCurrentThread`) radi se jednom, u prvom koraku, jer libgomp na Windowsu
+   nema `OMP_PROC_BIND`.
 2. **Dvostruko baferovanje.** Advekcija i Jacobi čitaju iz starog polja, a pišu u novo. Tako
    nema trke podataka (jedan od ciljeva projekta). Zamjena polja je zamjena pokazivača.
 3. **Bez skrivenog stanja.** Nema `static` pomoćnih nizova unutar funkcija, nema globalnih

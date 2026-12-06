@@ -10,9 +10,10 @@ eventualno GPU) i mjerimo ubrzanje. Dim prikazujemo u postojećem OpenGL rendere
 
 **Serijski backend ostaje zadani u `SolverConfig{}` i referentni**, uključujući M4 optimizacije. Odluka D18
 je uvela CPU backend sa `std::thread`; **odluka D19 (2026-11-17)** ga je pretvorila u najbržu verziju (tim niti
-za cijeli korak, wavefront Jacobi, fuzija jezgara), bit po bit istu kao serijska za svaki broj niti. Vizualizacija
-(`Integration/`) koristi `CpuParallel`; ostali programi ga uključuju sa `--niti T`. OpenMP biblioteka (niti) i GPU
-ostaju van ove faze (D8); `#pragma omp simd` uz `-fopenmp-simd` je dozvoljen. **D20:** topli start pritiska,
+za cijeli korak, wavefront Jacobi, fuzija jezgara), bit po bit istu kao serijska za svaki broj niti. **D26
+(2026-12-06):** niti su OpenMP (`#pragma omp parallel` / `barrier` / `single`, `libgomp`), `ThreadPool.h` je obrisan.
+Vizualizacija (`Integration/`) koristi `CpuParallel`; ostali programi ga uključuju sa `--niti T`. GPU ostaje van
+ove faze (D8); `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
 red-black SOR i spavanje niti (`ThreadWait::Block`, niži CPI) su opcije koje mijenjaju rezultat ili brzinu;
 zadani `SmokeParams{}` je i dalje referenca, a vizualizacija koristi red-black SOR (MATH.md 5.1). Ostale tehnike
 koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
@@ -68,7 +69,7 @@ Detalji su u `docs/plan/OPTIMIZATION.md` i `docs/plan/PERF_LOG.md`. Ukratko:
   `restrict`, auto-vektorizacija, `omp simd`, poravnanje, maske bez grananja, AVX2 s rezervnom putanjom,
   tiling), **tek poslije nivo 2, i to samo sekvencijalni dio** (fuzija jezgara, red-black, multigrid,
   FMA...; OPTIMIZATION.md, odjeljak 3.1). Ne prelazi na nivo 2 bez odobrenja i bez dokaza da je nivo 1
-  iscrpljen. OpenMP niti i GPU (odjeljak 3.2) se ne pišu (odluka D8).
+  iscrpljen. GPU (odjeljak 3.2) se ne piše (odluka D8); OpenMP niti su dozvoljene od D26.
 - Optimizacija počinje tek u M4; u M1 do M3 piši jasan i ispravan kod, bez optimizacija.
 - **Jedna izmjena po koraku.** Prvo tačnost (testovi i poređenje s referentnim rezultatom), pa mjerenje.
 - Svaka izmjena radi brzine mora imati: hipotezu, **poređenje s osnovom u istoj sesiji na istom računaru**

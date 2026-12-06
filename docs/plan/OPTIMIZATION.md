@@ -132,7 +132,9 @@ Svaka stavka je **kandidat**, ne obaveza. Redoslijed biramo prema profilu i ogra
 
 ### 3.2 Paralelne tehnike: izuzetak D18 i ostale nisu milestone
 
-OpenMP niti, NUMA i GPU ostaju van ove faze (D8). D18 dopušta eksperimentalni `std::thread` CPU backend iz PR #10,
+**D26 (2026-12-06):** OpenMP niti su dozvoljene i `CpuParallel` backend radi preko njih (jedna `#pragma omp parallel`
+regija po koraku, `omp barrier` između faza, `omp single` za prolaze po preprekama); mjerenje prema `std::thread`
+verziji je u PERF_LOG.md, P-007. NUMA i GPU ostaju van ove faze (D8). Istorija: D18 je dopustila eksperimentalni `std::thread` CPU backend iz PR #10,
 ali samo kao izričit izbor; `Serial` ostaje podrazumijevan. Za taj backend se rezultati mjerenja ne unose kao dobitak
 dok se ne uporede s osnovom u istoj sesiji po odjeljku 4.
 
@@ -265,4 +267,4 @@ parametri (veličina mreže, broj Jacobi iteracija, broj niti, zastavice kompajl
 Pravilo u `CLAUDE.md`: **svaka izmjena koja ima za cilj brzinu** mora (1) proći testove tačnosti,
 (2) biti izmjerena prema osnovi u istoj sesiji, (3) biti upisana u PERF_LOG.md i `perf/results.csv`,
 (4) navesti tehniku iz ovog dokumenta (T-broj ili nivo 2), (5) tražiti odobrenje prije prelaska na nivo 2,
-(6) ostati sekvencijalna (bez OpenMP niti i GPU-a) dok tim ne odluči drugačije (odluka D8).
+(6) ostati bez GPU-a (odluka D8); OpenMP niti su od D26 dio `CpuParallel` backenda.

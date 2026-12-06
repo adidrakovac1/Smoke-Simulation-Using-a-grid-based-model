@@ -51,5 +51,5 @@ Poslije toga je urađeno (plan: [`docs/plan/EXECUTION_PLAN.md`](docs/plan/EXECUT
   ([`docs/plan/OBSTACLES.md`](docs/plan/OBSTACLES.md)); bez prepreka rezultat je i dalje bit po bit isti.
 - **Nacrt izvještaja:** [`docs/plan/REPORT_DRAFT.md`](docs/plan/REPORT_DRAFT.md).
 
-Stanje po stavkama je u [`docs/plan/PLAN.md`](docs/plan/PLAN.md). Paralelizacija (OpenMP, GPU) nije u planu dok
-se ne odluči (odluka D8).
+Stanje po stavkama je u [`docs/plan/PLAN.md`](docs/plan/PLAN.md). Paralelizacija na CPU-u radi
+preko OpenMP niti (odluka D26); GPU nije u planu (odluka D8).

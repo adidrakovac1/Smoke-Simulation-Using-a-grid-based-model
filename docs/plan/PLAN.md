@@ -164,8 +164,10 @@ Radni plan: [EXECUTION_PLAN.md](EXECUTION_PLAN.md), faze P0 do P2. Još uvijek s
 **Kriterij:** postoji HTML izvještaj s hardverskim brojačima i PROFILE.md; Jacobi je potvrđen ili je red-black
 eksperiment odobren.
 
-### Paralelizacija: CPU backend (odluke D8, D18 i D19)
-D8 i dalje isključuje OpenMP biblioteku (niti) i GPU. D18 je dopustila eksperimentalni `std::thread` backend.
+### Paralelizacija: CPU backend (odluke D8, D18, D19 i D26)
+**D26 (2026-12-06):** niti su sada OpenMP (`#pragma omp parallel`, `barrier`, `single`); sve ispod o rasporedu
+posla i rezultatu vrijedi i dalje, samo niti i barijere više ne pišemo sami. GPU i dalje isključuje D8.
+D18 je dopustila eksperimentalni `std::thread` backend.
 **D19 (2026-11-17)** ga pretvara u najbržu verziju solvera: cijeli korak radi jedan tim niti (spin barijere
 između faza), rubni uslovi idu po slojevima, Jacobi ide s vremenskim blokiranjem (wavefront), dio faza je spojen.
 Rezultat je bit po bit isti kao serijski, za svaki broj niti (test `test_parallel_solver.cpp`, `smoke_bench --verify
@@ -263,12 +265,13 @@ izabran način bez preuzimanja s interneta. D8 je dodana istog dana.
 | D23 | Primjedbe s pregleda PR #15 (2026-11-29, Ermin) | Pokretna prepreka s brzinom površine, rub otvorenog zraka oko kuće s otvorenim prozorima i gašenjem dima (`CellType::Outflow`), vrata do plafona, mlaz ventilatora kao konus koji zid zaustavlja, meki rub izvora, kugla izvora samo dok je odabran, β = 30 i dt = 1/15 u kući. Sve je u solveru zadano isključeno: referenca bit po bit ista. OBSTACLES.md odjeljak 10, MATH.md odjeljak 3 |
 | D24 | Drugi pregled PR #15 (2026-11-30, Ermin) | Tajmer emisije po izvoru (u sekundama simulacije; po isteku se gasi samo izvor), oznaka izvora su tri tanke kružnice umjesto kugle i može se sakriti, ponovljiv "Test prozora" koji pokazuje i mjeri dim u sobi, u otvoru i vani. Sve je u `Integration/`; kod solvera se ne mijenja, samo se `smoke_cli` i `smoke_tests` na MinGW-u linkuju statički. OBSTACLES.md odjeljak 11 |
 | D25 | Treći pregled PR #15 (2026-12-01, Ermin) | Uklonjen je režim "Test prozora": okvir, kamera i mjerenje prozora rade u običnoj simulaciji, ventilator se može usmjeriti prema prozoru. Kad su prozori otvoreni i nijedan izvor ne emituje, preostali dim blijedi do nule (`SmokeParams::fadeRate`, `fadeFloor`; zadano isključeno, referenca ista). Popravljen test D19 koji je pisao van mreže 16x16x1 (pad `--selftest` s provjerama granica). OBSTACLES.md odjeljak 12 |
+| D26 | OpenMP niti umjesto `std::thread` (2026-12-06, Ermin) | Predmet traži OpenMP, pa `CpuParallel` backend sada radi preko OpenMP-a: cijeli korak je jedna `#pragma omp parallel` regija, faze dijele `#pragma omp barrier`, a prolazi po preprekama `#pragma omp single`. Podjela po slojevima, redoslijed faza i rezultat (bit po bit isti za svaki broj niti) ostaju kao u D19; `ThreadPool.h` je obrisan. Ukida dio D8 o OpenMP nitima (GPU i dalje van). Nova zavisnost: `libgomp` iz GCC-a (MSYS2 paket `mingw-w64-ucrt-x86_64-libgomp`), na MinGW-u povezan statički. Čekanje niti bira OpenMP runtime iz `OMP_WAIT_POLICY` pri pokretanju programa (`ThreadWait` samo bira raspored Jacobija). Mjerenje: PERF_LOG.md, P-007 |
 
 ---
 
 ## 4. Šta se NE radi u ovoj fazi
 
-- OpenMP niti (biblioteka) i GPU (odluke D8/D18/D19). Niti postoje samo kao `std::thread` backend (D18, D19).
+- GPU (odluka D8). OpenMP niti su od D26 dio `CpuParallel` backenda.
 - Tehnike koje mijenjaju rezultat solvera mimo D20 (multigrid, FMA, ...), dok tim ne odluči (D15, D19, D20).
 - Optimizacija prije M4. U M1 do M3 pišemo jasan, ispravan kod; brzina dolazi tek u M4, poslije mjerenja.
 - Izmjene u `Renderer/` mimo popisa u ARCHITECTURE.md, odjeljak 6 (odluka D13).
