@@ -216,6 +216,16 @@ for v in m3 m3auto m4; do
 done
 ```
 
+**Izvještaj od 2026-11-30** (kartice "Testovi kroz sva tri nivoa" i "Korištenje SIMD i OMP", finalna verzija označena bojom teksta;
+`tools/uprof_report_extra.py`). Stare sesije se **prepisuju iz postojećeg HTML-a** (`--reuse`), jer se imena funkcija Release
+sesija čitaju iz `.exe` fajla, a on se ponovnom gradnjom mijenja. Zbog toga su imena i faze u sesijama `2026-11-17_d19cmp_*`
+pogrešni još od prvog `report_v2.html` (stranica to piše); zbirni brojevi tih sesija ne zavise od imena. Komanda iznad,
+koja čita sve foldere ponovo, se više ne koristi.
+
+```
+python tools/uprof_report.py perf/uprof/2026-11-30_nivoi_tbp perf/uprof/2026-11-30_nivoi_ebp --reuse perf/uprof/report_v2.html   --levels perf/rounds/2026-11-30_nivoi -o perf/uprof/report_v2.html
+```
+
 Izvještaj od 2026-11-15 se pravi iz svih 15 foldera: šest `2026-11-15_ver_*` i devet starijih iz komande gore.
 
 - `collect.sh` za svaku sesiju pokreće `smoke_prof` pod uProf-om (`--start-delay` preskače 100 koraka razvoja
