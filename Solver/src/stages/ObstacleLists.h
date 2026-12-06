@@ -29,6 +29,17 @@ struct ObstacleLists {
     std::vector<std::uint8_t>  neighbourAxis;  ///< 0, 1 or 2: the axis along which that neighbour lies (x, y, z)
     std::vector<float>         neighbourWeight;
 
+    /// D23: the moving body. movingSolid: all its cells; boundaryMoving[b] = 1 when boundary cell b belongs to
+    /// it (empty when nothing moves); bodyVelocity in cells/s.
+    std::vector<std::uint32_t> movingSolid;
+    std::vector<std::uint8_t>  boundaryMoving;
+    float                      bodyVelocity[3] = {0.0f, 0.0f, 0.0f};
+    bool moves() const { return !movingSolid.empty(); }
+
+    /// D23: the Outflow cells and their fade rate.
+    std::vector<std::uint32_t> outflow;
+    float                      outflowRate = 0.0f;
+
     /// Every porous cell, with the two coefficients of ObstacleGrid.
     std::vector<std::uint32_t> porous;
     float                      porousDrag          = 0.0f;
@@ -41,7 +52,7 @@ struct ObstacleLists {
     /// after the obstacle cells are changed.
     bool touchesWall = false;
 
-    bool empty() const { return solid.empty() && porous.empty(); }
+    bool empty() const { return solid.empty() && porous.empty() && outflow.empty(); }
 };
 
 /// `layout` is any field of the grid; only its size and strides are used.

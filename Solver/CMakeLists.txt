@@ -187,6 +187,8 @@ if(SMOKE_BUILD_CLI OR SMOKE_BUILD_TESTS)
     tests/test_symmetry_determinism.cpp
     tests/test_forces.cpp
     tests/test_vorticity.cpp
+    tests/test_d23.cpp
+    tests/test_d25.cpp
     tests/test_projection.cpp
     tests/test_stability.cpp
     tests/test_obstacles.cpp
@@ -198,6 +200,8 @@ if(SMOKE_BUILD_CLI OR SMOKE_BUILD_TESTS)
     demo/m3_b1.cpp
   )
   target_link_libraries(smoke_selftest PUBLIC smoke_solver)
+  target_compile_definitions(smoke_selftest PRIVATE
+    SMOKE_REFERENCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/reference/serial_64_100steps_pc2.bin")
   target_include_directories(smoke_selftest
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/tests
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src            # tests check the internal stages directly
@@ -212,6 +216,10 @@ endif()
 if(SMOKE_BUILD_CLI)
   add_executable(smoke_cli apps/smoke_cli/main.cpp)
   target_link_libraries(smoke_cli PRIVATE smoke_solver smoke_selftest)
+  # MinGW: C++ runtime linked statically, so --selftest starts on a PC without MSYS2 on PATH.
+  if(MINGW)
+    target_link_options(smoke_cli PRIVATE -static)
+  endif()
   target_include_directories(smoke_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps/common)
   target_compile_definitions(smoke_cli PRIVATE SMOKE_BUILD_TYPE="$<CONFIG>")
   smoke_set_warnings(smoke_cli)
@@ -326,6 +334,9 @@ if(SMOKE_BUILD_TESTS)
   enable_testing()
   add_executable(smoke_tests tests/test_main.cpp)
   target_link_libraries(smoke_tests PRIVATE smoke_solver smoke_selftest)
+  if(MINGW)
+    target_link_options(smoke_tests PRIVATE -static)
+  endif()
   smoke_set_warnings(smoke_tests)
   add_test(NAME smoke_tests COMMAND smoke_tests --test-case-exclude=demo_version_*)
   add_test(NAME smoke_demo_version_A COMMAND smoke_tests --test-case=demo_version_A*)
