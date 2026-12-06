@@ -263,6 +263,81 @@ napomena o profileru kao u P-004; vrijeme pod profilerom se ne koristi):
 - Zaključak: **ZADRŽATI kao opcije**; vizualizacija koristi `rb15w6_block` (Ermin: CPI prije brzine). Najbrža
   varijanta s kvalitetom iznad reference je `warm10_spin`. Oznake u CSV-u: `PC2-20261117-D20-*`.
 
+### P-007: D26, OpenMP niti umjesto `std::thread` (PC-2)
+
+- Datum / autor / računar: 2026-12-06 / Ermin (Claude CLI) / PC-2 (Ryzen 5 5500, 6 jezgara / 12 niti, 2 × 16 GiB 2400 MT/s)
+- Commit: `4e5c041` (osnova: `309dbcb`, `main` sa `std::thread` timom iz D19). Stare verzije: `73ceb9e` (M3), gradnje
+  B0 (bez vektorizacije) i B1 (zadane opcije).
+- Nivo i tehnika: paralelni dio, OpenMP niti (odluka D26). Ista podjela posla i isti redoslijed kao D19, pa je
+  **rezultat bit po bit isti**; mijenja se samo ko pravi niti i barijere (`#pragma omp parallel` / `barrier` / `single`).
+- Hipoteza: brzina ostaje ista u šumu. Libgomp barijera je i sama "vrti pa spava", kao naša iz D19 / D20, a rad po
+  ćeliji se ne mijenja. Na maloj mreži (32³) libgomp barijera može biti skuplja od naše ručne.
+- Parametri: finalna verzija (red-black SOR ω = 1.5, K = 6, topli start, `--block`), 6 niti; stare verzije na jednoj
+  niti sa zadanim parametrima (Jacobi K = 40 od nule). 100 koraka + 10 zagrijavanja, mreže 32³ do 128³.
+- Gradnja: Release, g++ 16.2.0 (MSYS2 UCRT64), `-O3 -DNDEBUG`, AVX2 po fajlu, `-fopenmp` (libgomp statički), `-static`.
+- Tačnost: 84/84 testova; `smoke_bench --verify` bit po bit isto sa 1, 6 i 12 niti; `smoke_bench --quality` daje iste
+  brojeve kao 2026-11-30 (reziduum 0.00820 / 0.01177 / 0.01537 na 64³ / 96³ / 128³).
+- **Uslovi: računar NIJE bio miran.** Za vrijeme mjerenja su radili Discord, Overwolf, Epic Games Launcher i snimanje
+  ekrana (`wgc_renderer_host`). Ista finalna verzija je 2026-11-30 na 64³ imala 1.8 ms, a sada 3.1 ms, i medijani rundi
+  se razlikuju i do 2x. Šum je zato veći od svake razlike OpenMP / `std::thread`.
+
+**Vrijeme po D10** (10 naizmjeničnih rundi, cijeli korak, medijan medijana rundi; sirovi podaci
+`perf/rounds/2026-12-06_omp/`, sažetak `perf/summarize_rounds.sh perf/rounds/2026-12-06_omp std6 t6 t6p`):
+
+| Varijanta | 64³ ms (raspon medijana rundi) | S | 96³ ms | S | 128³ ms | S |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `std6`: `std::thread`, osnova | 3.09 (2.19 do 3.99) | 1.00 | 13.38 (9.90 do 16.22) | 1.00 | 33.02 (25.31 do 36.11) | 1.00 |
+| `t6`: OpenMP, `OMP_WAIT_POLICY` nije postavljen (**vizualizacija**) | 3.13 (2.04 do 4.35) | 0.99 šum | 12.28 (9.19 do 14.44) | 1.09 šum | 30.36 (22.97 do 34.92) | 1.09 šum |
+| `t6p`: OpenMP, `OMP_WAIT_POLICY=passive` | 3.53 (2.06 do 4.23) | 0.88 šum | 13.24 (8.60 do 15.42) | 1.01 šum | 32.22 (24.13 do 35.32) | 1.02 šum |
+
+- Šum osnove (raspon medijana rundi): 64³ 1.81 ms, 96³ 6.32 ms, 128³ 10.80 ms. Nijedna razlika nije veća, pa po D10
+  **nema dokazanog ubrzanja ni usporenja**.
+- 32³ (nije u izvještaju): OpenMP je sporiji u svih 10 rundi (1.26 prema 0.87 ms), ali i to ostaje unutar šuma
+  (0.71 ms). Na tako maloj mreži korak traje manje od milisekunde, pa je cijena barijere vidljivija. Hipoteza: libgomp
+  barijera je skuplja od naše spin barijere; nije izmjereno posebno.
+
+**Skaliranje s brojem niti** (OpenMP, ista sesija; S prema istoj verziji s 1 niti):
+
+| Niti | 64³ ms / S | 96³ ms / S | 128³ ms / S |
+| ---: | ---: | ---: | ---: |
+| 1 | 8.51 / 1.00 | 30.21 / 1.00 | 66.31 / 1.00 |
+| 2 | 4.35 / 1.96 | 16.41 / 1.84 | 51.79 / 1.28 |
+| 3 | 3.44 / 2.47 | 13.60 / 2.22 | 40.29 / 1.65 |
+| 4 | 3.48 / 2.44 | 12.85 / 2.35 | 32.74 / 2.03 |
+| 6 | 3.13 / 2.72 | 12.28 / 2.46 | 30.36 / 2.18 |
+| 12 | 13.34 / 0.64 | 21.20 / 1.42 | 60.03 / 1.10 |
+
+Sa 12 niti (sve logičke) pojedini koraci traju 1.3 do 2 s (najsporiji 1954 ms na 64³): isti zastoj kao u P-004, kad drugi
+program uzme procesor jednoj niti tima. Zato ostaje 6 niti (jedna po fizičkom jezgru).
+
+**Finalna prema starim verzijama** (ista sesija, za karticu "Testovi kroz sva tri nivoa"):
+
+| Mreža | Naivna M3 (B0) ms | M3 + auto-vekt. (B1) ms | Finalna ms | S prema B0 | S prema B1 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 64³ | 30.33 | 21.32 | 3.13 | **9.70** | **6.82** |
+| 96³ | 101.10 | 73.92 | 12.28 | 8.24 (šum) | 6.02 |
+| 128³ | 233.27 | 198.11 | 30.36 | **7.68** | **6.52** |
+
+Presude su "faster" u svakoj rundi, osim 96³ prema B0, gdje je jedna runda B0 trajala 356 ms (šum osnove 277 ms).
+Finalna verzija rješava pritisak drugačije (D20), pa rezultat nije bit po bit isti kao M3; kvalitet je u MATH.md, 5.1.
+
+**CPI** (uProf `assess_ext`, Release `smoke_prof --version d19 --niti 6`, iste opcije; sesije `2026-12-06_omp_ebp` i
+`2026-11-30_nivoi_ebp`; zbir svih funkcija programa; pod profilerom korak je sporiji, pa se vrijeme odatle ne koristi):
+
+| Mreža | `std::thread` (2026-11-30) | OpenMP (2026-12-06) |
+| :--- | ---: | ---: |
+| 64³ | 0.427 | 0.407 |
+| 96³ | 0.622 | 0.591 |
+| 128³ | 0.735 | 0.697 |
+
+Sesije su iz različitih dana i različitog opterećenja računara, pa je razlika CPI-ja procjena, ne dokaz. Čekanje niti u
+OpenMP sesiji na 64³: 0.17 % uzoraka.
+
+- Zaključak: **ZADRŽATI** (D26). Predmet traži OpenMP; brzina je ista u šumu, a rezultat bit po bit isti. Vizualizacija
+  radi bez `OMP_WAIT_POLICY` (libgomp kratko vrti pa spava). Oznake u CSV-u: `PC2-20261206-D26-*`.
+- Šta smo naučili: ručni tim niti iz D19 je, uz isti raspored posla, jednako brz kao OpenMP; OpenMP daje isto s manje
+  vlastitog koda (`ThreadPool.h`, 244 linije, je obrisan). Ponoviti mjerenje na mirnom računaru ako zatreba tačniji S.
+
 ### P-001: B0 serijska osnova bez vektorizacije
 
 - Datum / autor / računar: 2026-11-09 / Adi / PC-1
