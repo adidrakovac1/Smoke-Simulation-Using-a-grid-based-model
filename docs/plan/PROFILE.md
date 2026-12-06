@@ -226,6 +226,15 @@ koja čita sve foldere ponovo, se više ne koristi.
 python tools/uprof_report.py perf/uprof/2026-11-30_nivoi_tbp perf/uprof/2026-11-30_nivoi_ebp --reuse perf/uprof/report_v2.html   --levels perf/rounds/2026-11-30_nivoi -o perf/uprof/report_v2.html
 ```
 
+**Izvještaj od 2026-12-06 (D26, OpenMP niti):** nove sesije finalne verzije (OpenMP) i nove runde nivoa, uz Naivnu M3 i M3 +
+auto-vektorizaciju u istoj sesiji. Sesije od 2026-11-30 (`std::thread`) ostaju u izvještaju s datumom u nazivu. Prije komande:
+`PROF=Solver/build/smoke_prof.exe BENCH=Solver/build/smoke_bench.exe VERSION=d19 THREADS=6 GRIDS="64 96 128" STAGES=all
+EXTRA="--warm --iters 6 --solver rbgs --omega 1.5 --block" perf/uprof/collect.sh omp_tbp tbp 20` (i `omp_ebp assess_ext 20`).
+
+```
+python tools/uprof_report.py perf/uprof/2026-12-06_omp_tbp perf/uprof/2026-12-06_omp_ebp --reuse perf/uprof/report_v2.html   --levels perf/rounds/2026-12-06_omp -o perf/uprof/report_v2.html
+```
+
 Izvještaj od 2026-11-15 se pravi iz svih 15 foldera: šest `2026-11-15_ver_*` i devet starijih iz komande gore.
 
 - `collect.sh` za svaku sesiju pokreće `smoke_prof` pod uProf-om (`--start-delay` preskače 100 koraka razvoja

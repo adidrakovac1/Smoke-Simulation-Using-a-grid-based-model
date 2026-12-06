@@ -10,17 +10,43 @@ ST = "Solver/src/stages/"
 # (group, title, file, regular expression of the first line, number of lines, status, text). Code and line numbers are
 # read from the source when the page is made. Measured numbers are copied from docs/plan/PERF_LOG.md (entry named).
 EXAMPLES = [
+    # D26: OpenMP threads. Measured numbers: docs/plan/PERF_LOG.md, P-007.
+    ("omp", "Cijeli korak je jedna paralelna regija", "Solver/src/SmokeSolver.cpp", r"^#pragma omp parallel num_threads", 9, "used",
+     "<b>Šta:</b> <code>#pragma omp parallel</code> pokrene tim od T niti (zadano jedna po fizičkom jezgru, 6 na PC-2); svaka nit "
+     "izvrši cijeli korak (<code>runStep</code>) nad svojim slojevima. Regija se otvara jednom po koraku, ne jednom po fazi: "
+     "između faza niti se samo sačekaju na barijeri, kao u D19. <b>Odakle:</b> odluka D26 (prije D19 sa "
+     "<code>std::thread</code>). <b>Veza:</b> zove je <code>SmokeSolver::step</code>; iste niti libgomp čuva između koraka. "
+     "<b>Izmjereno</b> (PERF_LOG P-007, 6 niti): prema <code>std::thread</code> verziji razlika je u šumu (S = 0.99 / 1.09 / 1.09 na "
+     "64³ / 96³ / 128³), a rezultat je bit po bit isti."),
+    ("omp", "Podjela posla po slojevima k", "Solver/src/SmokeSolver.cpp", r"^serial::SlabRange slabOf", 4, "used",
+     "<b>Šta:</b> nit <code>tid</code> od T dobija slojeve <code>[1 + tid·nz/T, 1 + (tid+1)·nz/T)</code>, isto kao "
+     "<code>omp for schedule(static)</code>, ali napisano ručno, jer nit mora imati <b>isti</b> sloj u svakoj fazi (svoje "
+     "ghost ćelije puni sama). <b>Veza:</b> svako jezgro faze dobije <code>SlabRange</code>; zato je rezultat bit po bit isti za svaki T."),
+    ("omp", "Barijera između faza", ST + "Stages.h", r"^struct Team \{", 10, "used",
+     "<b>Šta:</b> <code>#pragma omp barrier</code>: nijedna nit ne ide dalje dok sve ne stignu. Stoji tamo gdje sljedeće jezgro "
+     "čita slojeve drugih niti (susjedi po k, advekcija čita bilo gdje). Ovo je \"orphaned\" barijera: u funkciji je, a veže "
+     "se za regiju u kojoj je nit. <b>Veza:</b> <code>runStep</code>, red-black i Jacobi zovu <code>team.sync()</code>."),
+    ("omp", "Jedna nit za serijski dio", "Solver/src/SmokeSolver.cpp", r"auto serialPart = ", 4, "used",
+     "<b>Šta:</b> <code>#pragma omp single</code>: blok izvrši jedna nit, a na kraju je implicitna barijera, pa svi vide "
+     "rezultat. Koristi se za zamjenu polja gustine i za prolaze po listama prepreka, koji idu fiksnim redom. <b>Odakle:</b> D26 "
+     "(prije: <code>if (tid == 0)</code> + barijera)."),
+    ("omp", "single u red-black rješavaču (s preprekama)", ST + "RedBlack.cpp", r"^#pragma omp single", 5, "used",
+     "Poslije svake iteracije pritisak se prenese u ćelije prepreka (<code>extendIntoSolids</code>), pa ghost sloj. To radi jedna "
+     "nit; izvršava se samo kad u kutiji ima prepreka (scena kuće), u mjerenju bez prepreka ne."),
+    ("omp", "single u wavefront Jacobiju", ST + "JacobiWavefront.cpp", r"// D26: one thread swaps", 6, "other",
+     "Radi u verziji D19 (Jacobi). Finalna verzija koristi red-black, pa ovaj dio <b>ne izvršava</b>."),
+    ("omp", "OpenMP u CMake-u", "Solver/CMakeLists.txt", r"^find_package\(OpenMP", 20, "used",
+     "<code>-fopenmp</code> uključuje niti i čita i <code>omp simd</code>. Runtime je <code>libgomp</code> iz GCC-a, na MinGW-u "
+     "povezan statički, pa programu ne treba dodatni DLL. Bez OpenMP-a (npr. AppleClang) solver se i dalje gradi, a "
+     "<code>CpuParallel</code> radi na jednoj niti."),
     ("omp", "Kopiranje reda u ghost sloj", ST + "Boundary.cpp", r"^inline void copyRow", 4, "used",
-     "<b>Šta:</b> direktiva kaže kompajleru da iteracije smije izvršavati u grupama. <b>Odakle:</b> T8 iz laba, odluka D19. "
+     "<b>Šta:</b> direktiva kaže kompajleru da iteracije smije izvršavati u grupama. <b>Odakle:</b> T8 iz laba, odluka D19 (<code>omp simd</code>, unutar jedne niti). "
      "<b>Veza:</b> zove je <code>setBoundarySlab</code> za y i z zidove. Ubrzanje same direktive nije izmjereno."),
     ("omp", "Isto, u wavefront Jacobiju", ST + "JacobiWavefront.cpp", r"^inline void copyRow", 4, "other",
      "Radi u verziji D19 (Jacobi). Finalna verzija koristi red-black, pa ovu petlju <b>ne izvršava</b>."),
     ("omp", "Red-black red: direktiva postoji, vektorizacije nema", ST + "RedBlackRows.inc", r"^SMOKE_NOINLINE void redBlackRow", 10, "no",
      "g++ uslovni upis pretvori u skok i prijavi <code>not vectorized: unsupported control flow in loop</code> (PERF_LOG P-005), "
      "pa jezgro pritiska u finalnoj verziji radi skalarno. Pouka: <b>direktiva nije dokaz vektorizacije</b>."),
-    ("omp", "Opcija kompajlera", "Solver/CMakeLists.txt", r"# D19: \"#pragma omp simd\"", 5, "used",
-     "<code>-fopenmp-simd</code> uključuje samo čitanje direktive. OpenMP niti i biblioteka se ne koriste (D8); "
-     "niti su <code>std::thread</code> (D18, D19)."),
     ("simd", "restrict: pokazivači se ne preklapaju", ST + "Projection.cpp", r"^void divergenceRow", 5, "used",
      "<b>Šta:</b> bez obećanja da se polja ne preklapaju kompajler mora provjeravati ili odustati. <b>Odakle:</b> T12. "
      "<b>Veza:</b> projekcija, prije rješavača pritiska. Cijeli set izmjena M4-007 u projekciji: 64³ S = 1.11 (šum na 128³). "
@@ -102,8 +128,10 @@ option.final, select.final option.final, select.final, .seg button.final, .final
 HTML = """
 <div class="tab" id="t-simd">
   <section><h2>Korištenje SIMD i OMP</h2>
-    <p><b>SIMD</b>: jedna instrukcija obrađuje više brojeva (SSE do 4, AVX 8 floata). <b>OMP</b>: kod nas samo
-    <code>#pragma omp simd</code>, unutar jedne niti. Glavni SIMD finalne verzije je auto-vektorizacija sa AVX2 po fajlu.</p>
+    <p><b>SIMD</b>: jedna instrukcija obrađuje više brojeva (SSE do 4, AVX 8 floata). <b>OMP</b> (odluka D26): niti, tj. cijeli
+    korak je jedna <code>#pragma omp parallel</code> regija, faze dijele <code>#pragma omp barrier</code>, serijski dijelovi su u
+    <code>#pragma omp single</code>; uz to <code>#pragma omp simd</code> vektorizira petlje unutar jedne niti. Glavni SIMD finalne verzije
+    je auto-vektorizacija sa AVX2 po fajlu.</p>
     <p class="small muted">Kod i brojevi linija su pročitani iz izvora pri pravljenju stranice.
     Ubrzanja S su iz <code>docs/plan/PERF_LOG.md</code>, izmjerena na verziji koju unos navodi.</p></section>
   <section><h2>Dokaz: širina instrukcija po funkciji</h2>
@@ -115,10 +143,16 @@ HTML = """
 </div>
 <div class="tab" id="t-levels">
   <section><h2>Testovi kroz sva tri nivoa</h2>
-    <p>Sve na ovoj kartici je <span class="final">Finalna optimizirana verzija</span>: red-black SOR (ω = 1.5, K = 6), topli start,
-    6 niti koje spavaju. Nema poređenja s naivnom verzijom.</p><p class="small muted" id="lvNote"></p></section>
+    <p><span class="final">Finalna optimizirana verzija</span>: red-black SOR (ω = 1.5, K = 6), topli start, 6 OpenMP niti (D26).
+    Uz nju su, na 64³ i 128³, i dvije stare verzije: <b>Naivna</b> (M3 kod bez vektorizacije) i <b>M3 + auto-vektorizacija</b>
+    (isti kod, zadane opcije kompajlera), izmjerene u istoj sesiji.</p><p class="small muted" id="lvNote"></p></section>
   <div class="cards" id="lvCards"></div>
-  <section><h2>Vrijeme po fazama koraka</h2><div class="scroll"><table id="lvStages"></table></div></section>
+  <section><h2>Stare verzije uz finalnu (64³ i 128³)</h2>
+    <p class="small muted">Ista sesija, isti protokol. Ubrzanje S = vrijeme stare verzije / vrijeme finalne; Δ = koliko je vremena
+    koraka finalna uštedjela. Stare verzije rade na jednoj niti i rješavaju pritisak referentnim Jacobijem (K = 40, od nule).</p>
+    <div class="cards" id="lvOldCards"></div><div class="scroll"><table id="lvOld"></table></div></section>
+  <section><h2>Vrijeme po fazama koraka</h2><p class="small muted">ms po koraku (udio u koraku).</p>
+    <div class="scroll"><table id="lvStages"></table></div></section>
   <section><h2>Skaliranje s brojem niti</h2>
     <p class="small muted">Ista verzija s 1 do 12 niti. Ubrzanje je prema njoj samoj s 1 niti; efikasnost je ubrzanje podijeljeno brojem
     niti. Računar ima 6 jezgara i 12 hardverskih niti.</p><div class="scroll"><table id="lvThreads"></table></div></section>
@@ -126,7 +160,7 @@ HTML = """
     <p class="small muted">Da je svaka ćelija jednako skupa na svakoj mreži, ns po ćeliji bi bilo isto u sva tri reda.</p>
     <div class="scroll"><table id="lvCells"></table></div></section>
   <section><h2>Hardverski brojači</h2>
-    <p class="small muted">uProf, 6 niti; ciklusi i instrukcije su zbir svih niti, procijenjeni iz uzoraka (uzorci × razmak ÷ broj
+    <p class="small muted">uProf; finalna verzija sa 6 niti, stare verzije na jednoj niti (sesije <code>2026-11-15_ver_*</code>, profilna gradnja). Ciklusi i instrukcije su zbir svih niti, procijenjeni iz uzoraka (uzorci × razmak ÷ broj
     koraka u nominalnom trajanju uzorkovanja). Broj koraka je iz vremena pod profilerom.</p>
     <div class="scroll"><table id="lvCounters"></table></div></section>
   <section><h2>Kvalitet rješenja pritiska</h2><p class="small muted">Medijan kroz 100 koraka (<code>smoke_bench --quality</code>).</p>
@@ -182,35 +216,53 @@ function renderSimd() {
 function renderLevels() {
   const L = DATA.levels;
   if (!L) { el("lvNote").textContent = "Mjerenja nivoa nisu učitana."; return; }
-  const grids = [64, 96, 128].filter((g) => L.grids[g]), T = (g, label) => (L.grids[g][label] || {}).total;
+  const grids = [64, 96, 128].filter((g) => L.grids[g]), V = (g, label) => (L.grids[g] || {})[label], T = (g, label) => (V(g, label) || {}).total;
+  const OLD = [["m3", "Naivna (M3, bez vektorizacije)"], ["m3auto", "M3 + auto-vektorizacija"]];
+  const oldGrids = [64, 128].filter((g) => L.grids[g] && OLD.some(([v]) => V(g, v)));
   const title = (g) => `<span class="final">${g}³ Finalna optimizirana verzija</span>`;
+  const oldTitle = (g, v) => `${g}³ ${OLD.find((o) => o[0] === v)[1]}`;
   const row = (cells, head) => `<tr>${cells.map((c, i) => head ? `<th class="${i ? "num wrap" : ""}">${c}</th>` : `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`;
+  const std = grids.filter((g) => T(g, "std6") && T(g, "t6"));
   el("lvNote").innerHTML = `Protokol D10: Release, ${L.rounds.t6} naizmjeničnih rundi po 100 koraka poslije 10 koraka zagrijavanja, bez profilera. Prikazan je `
-    + `<b>medijan medijana rundi</b>; nijedna runda nije izbačena. Sirovi podaci: <code>perf/rounds/${esc(L.folder)}/</code>. Apsolutna vremena važe samo za ovaj računar (PC-2, Ryzen 5 5500).`;
-  el("lvCards").innerHTML = grids.map((g) => { const t = T(g, "t6"), c = g ** 3;
-    return `<div class="card"><h3>${title(g)}</h3><p class="q">${c.toLocaleString("de-DE")} ćelija</p>`
-      + `<div class="big">${fmt(t.ms, 2)} <span class="unit">ms po koraku</span></div><div class="big">${fmt(1000 / t.ms, 0)} <span class="unit">koraka u sekundi</span></div>`
-      + `<div class="plain">Obrađeno: <b>${fmt(c / t.ms / 1000, 1)}</b> miliona ćelija/s (${fmt(t.ms * 1e6 / c, 2)} ns po ćeliji)<br>`
-      + `Medijani rundi: ${fmt(t.lo, 2)} do ${fmt(t.hi, 2)} ms<br>Najbrži / najsporiji korak: ${fmt(t.min, 2)} / ${fmt(t.max, 2)} ms<br>`
-      + `Budžet frejma na 60 FPS (16.67 ms): solver troši ${fmt(100 * t.ms / (1000 / 60), 0)} %${t.ms > 1000 / 60 ? ", <b>ne staje u 60 FPS</b>" : ", staje"} (bez crtanja)</div></div>`; }).join("");
+    + `<b>medijan medijana rundi</b>; nijedna runda nije izbačena. Sirovi podaci: <code>perf/rounds/${esc(L.folder)}/</code>. Apsolutna vremena važe samo za ovaj računar (PC-2, Ryzen 5 5500).`
+    + (std.length ? ` OpenMP (D26) prema prethodnoj finalnoj verziji sa <code>std::thread</code>, ista sesija: ` + std.map((g) => `${g}³ S = ${fmt(T(g, "std6").ms / T(g, "t6").ms, 2)}`).join(", ") + " (PERF_LOG.md, P-007)." : "");
+  const card = (head, t, c, extra) => `<div class="card"><h3>${head}</h3><p class="q">${c.toLocaleString("de-DE")} ćelija</p>`
+    + `<div class="big">${fmt(t.ms, 2)} <span class="unit">ms po koraku</span></div><div class="big">${fmt(1000 / t.ms, t.ms > 100 ? 1 : 0)} <span class="unit">koraka u sekundi</span></div>`
+    + `<div class="plain">Obrađeno: <b>${fmt(c / t.ms / 1000, 1)}</b> miliona ćelija/s (${fmt(t.ms * 1e6 / c, 2)} ns po ćeliji)<br>`
+    + `Medijani rundi: ${fmt(t.lo, 2)} do ${fmt(t.hi, 2)} ms<br>Najbrži / najsporiji korak: ${fmt(t.min, 2)} / ${fmt(t.max, 2)} ms<br>`
+    + `Budžet frejma na 60 FPS (16.67 ms): solver troši ${fmt(100 * t.ms / (1000 / 60), 0)} %${t.ms > 1000 / 60 ? ", <b>ne staje u 60 FPS</b>" : ", staje"} (bez crtanja)${extra || ""}</div></div>`;
+  el("lvCards").innerHTML = grids.map((g) => card(title(g), T(g, "t6"), g ** 3)).join("");
+  el("lvOldCards").innerHTML = oldGrids.map((g) => OLD.filter(([v]) => V(g, v)).map(([v]) => { const t = T(g, v), f = T(g, "t6");
+    return card(oldTitle(g, v), t, g ** 3, `<br><span class="final">Finalna je ${fmt(t.ms / f.ms, 1)}x brža</span> (Δ ${fmt(100 * (1 - f.ms / t.ms), 1)} % vremena koraka)`); }).join("")).join("");
   const stages = ["sources", "forces", "advect_velocity", "projection", "advect_scalars", "total"];
   const stageName = Object.assign({}, OFFICIAL_STAGE, {total: "cijeli korak"});
-  el("lvStages").innerHTML = row(["Faza"].concat(grids.map((g) => title(g) + " ms (% koraka)")), true)
-    + stages.filter((s) => L.grids[grids[0]].t6[s]).map((s) => row([stageName[s] || s].concat(grids.map((g) => { const x = L.grids[g].t6[s];
-      return `${fmt(x.ms, 3)} (${fmt(100 * x.ms / T(g, "t6").ms, 0)} %)`; })))).join("");
-  const counts = Object.keys(L.rounds).map((l) => +l.slice(1)).sort((a, b) => a - b);
+  el("lvOld").innerHTML = row(["Faza"].concat(oldGrids.flatMap((g) => OLD.filter(([v]) => V(g, v)).map(([v]) => `${g}³ S finalne prema: ${OLD.find((o) => o[0] === v)[1]}`))), true)
+    + stages.map((st) => row([stageName[st] || st].concat(oldGrids.flatMap((g) => OLD.filter(([v]) => V(g, v)).map(([v]) => {
+      const a = V(g, v)[st], b = V(g, "t6")[st]; return a && b ? `${fmt(a.ms / b.ms, 2)}x` : "nije izmjereno"; }))))
+      .replace("<tr>", st === "total" ? '<tr class="final">' : "<tr>")).join("");
+  const cols = [];
+  for (const g of grids) {
+    if (oldGrids.includes(g)) OLD.filter(([v]) => V(g, v)).forEach(([v]) => cols.push([g, v, oldTitle(g, v)]));
+    cols.push([g, "t6", title(g)]);
+  }
+  el("lvStages").innerHTML = row(["Faza"].concat(cols.map((c) => c[2])), true)
+    + stages.filter((st) => V(grids[0], "t6")[st]).map((st) => row([stageName[st] || st].concat(cols.map(([g, v]) => { const x = (V(g, v) || {})[st];
+      return x ? `${fmt(x.ms, 3)} (${fmt(100 * x.ms / T(g, v).ms, 0)} %)` : "nije izmjereno"; })))).join("");
+  const counts = Object.keys(L.rounds).filter((l) => /^t\d+$/.test(l)).map((l) => +l.slice(1)).sort((a, b) => a - b);
   el("lvThreads").innerHTML = row(["Niti"].concat(grids.map((g) => title(g) + " ms / ubrzanje / efikasnost")), true)
     + counts.map((n) => row([n + (n === 6 ? " (finalna)" : "")].concat(grids.map((g) => { const x = T(g, "t" + n).ms, one = T(g, "t1").ms;
       return `${fmt(x, 2)} / ${fmt(one / x, 2)}x / ${fmt(100 * one / x / n, 0)} %`; }))).replace("<tr>", n === 6 ? '<tr class="final">' : "<tr>")).join("");
   el("lvCells").innerHTML = row(["Mreža", "ćelija prema 64³", "vrijeme prema 64³", "ns po ćeliji", "milion ćelija/s"], true)
     + grids.map((g) => { const t = T(g, "t6").ms, c = g ** 3; return row([title(g), fmt(c / 64 ** 3, 2) + "x", fmt(t / T(64, "t6").ms, 2) + "x", fmt(t * 1e6 / c, 2), fmt(c / t / 1000, 1)]); }).join("");
-  el("lvCounters").innerHTML = row(["Mreža", "CPI", "instrukcija/korak (mil.)", "ciklusa/korak (mil.)", "ciklusa/ćelija", "L1 pogodaka %", "iz L2 /1000", "iz L3 /1000", "iz RAM-a /1000", "pogrešnih grananja %"], true)
-    + grids.map((g) => { const w = FINAL_W(g), sp = w && ses(w, "pmc"); if (!sp) return row([title(g), "nije izmjereno"]);
-      const a = (n) => agg(sp, sp.functions, n), info = (DATA.infos.find((i) => i.group === sp.group) || {}).text || "";
-      const sec = +((info.match(/seconds_per_workload:\s*(\d+)/) || [])[1]), steps = sec * 1000 / msOf(sp);
-      const ev = sp.events.find((e) => /CYCLES_NOT_IN_HALT/.test(e.name)), ei = sp.events.find((e) => /^RETIRED_INST(?!_)|RETIRED_INST \(/.test(e.name));
-      const cyc = ev && a("CYCLES_NOT_IN_HALT") * (+ev.interval) / steps, ins = ei && a("RETIRED_INST") * (+ei.interval) / steps;
-      return row([title(g), fmt(a("CPI"), 2), fmt(ins / 1e6, 1), fmt(cyc / 1e6, 1), fmt(cyc / g ** 3, 1), fmt(100 - a("%L1_DC_MISSES"), 1), fmt(a(L2), 2), fmt(a(L3), 2), fmt(a(RAM), 2), fmt(a("%RETIRED_BR_INST_MISP"), 2)]); }).join("");
+  const counterRow = (head, w, g) => { const sp = w && ses(w, "pmc"); if (!sp) return row([head, "nije izmjereno"]);
+    const a = (n) => agg(sp, sp.functions, n), info = (DATA.infos.find((i) => i.group === sp.group) || {}).text || "";
+    const sec = +((info.match(/seconds_per_workload:\s*(\d+)/) || [])[1]), steps = sec * 1000 / msOf(sp);
+    const ev = sp.events.find((e) => /CYCLES_NOT_IN_HALT/.test(e.name)), ei = sp.events.find((e) => /^RETIRED_INST(?!_)|RETIRED_INST \(/.test(e.name));
+    const cyc = ev && a("CYCLES_NOT_IN_HALT") * (+ev.interval) / steps, ins = ei && a("RETIRED_INST") * (+ei.interval) / steps;
+    return row([head, fmt(a("CPI"), 2), fmt(ins / 1e6, 1), fmt(cyc / 1e6, 1), fmt(cyc / g ** 3, 1), fmt(100 - a("%L1_DC_MISSES"), 1), fmt(a(L2), 2), fmt(a(L3), 2), fmt(a(RAM), 2), fmt(a("%RETIRED_BR_INST_MISP"), 2)]); };
+  el("lvCounters").innerHTML = row(["Mreža / verzija", "CPI", "instrukcija/korak (mil.)", "ciklusa/korak (mil.)", "ciklusa/ćelija", "L1 pogodaka %", "iz L2 /1000", "iz L3 /1000", "iz RAM-a /1000", "pogrešnih grananja %"], true)
+    + grids.flatMap((g) => (oldGrids.includes(g) ? OLD.map(([v]) => counterRow(oldTitle(g, v), findV(v, g), g)) : [])
+      .concat([counterRow(title(g), FINAL_W(g), g)])).join("");
   el("lvQuality").innerHTML = row(["Mreža", "rms divergencija poslije projekcije", "reziduum Poissonove jednačine (max)"], true)
     + grids.map((g) => L.quality[g] ? row([title(g), fmt(L.quality[g].rms, 5), fmt(L.quality[g].residual, 5)]) : "").join("");
 }

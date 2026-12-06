@@ -30,10 +30,12 @@ from pathlib import Path
 
 # Which step phase a function belongs to (names from Solver/src/stages). First match wins.
 PHASES = [
-    # D19/D20: threads of the team waiting at a barrier or for the next step (ThreadPool.h, SmokeSolver.cpp) and the
-    # C++20 atomic wait of libstdc++ (ThreadWait::Block). Listed first: these are not work of any phase.
+    # D19/D20: threads of the team waiting at a barrier or for the next step (ThreadPool.h before D26, SmokeSolver.cpp)
+    # and the C++20 atomic wait of libstdc++ (ThreadWait::Block). D26: the OpenMP runtime (libgomp, linked statically):
+    # barrier, end of "single", the worker loop and its semaphores. Listed first: these are not work of any phase.
     ("Čekanje niti", r"poolBarrier|SpinBarrier|arrive_and_wait|workerLoop|__waiter|__platform_wait|atomic_wait"
-                     r"|WaitOnAddress"),
+                     r"|WaitOnAddress|gomp_.*barrier|GOMP_barrier|GOMP_single|gomp_team_end|gomp_thread_start"
+                     r"|gomp_sem_wait|gomp_mutex|do_spin|do_wait"),
     # Obstacle loops over the sparse lists (Solver/src/stages/Obstacles.cpp). Listed first: "enforceSolidVelocity"
     # and friends must not fall into another phase by a partial name match.
     ("Prepreke", r"extendIntoSolids|setInSolids|reflectVelocityIntoSolids|enforceSolidVelocity|clearSolidScalars"
@@ -394,7 +396,7 @@ def version_label(vid):
         return fixed[vid]
     if vid == FINAL_VERSION:
         return ("Finalna optimizirana", "Finalna optimizirana verzija (D20: red-black SOR ω = 1.5, K = 6, topli start, "
-                                        "6 niti koje spavaju; ista kao u vizualizaciji)")
+                                        "6 niti; od 2026-12-06 OpenMP niti, D26; ista kao u vizualizaciji)")
     threads = re.search(r"_t(\d+)$", vid)
     t = int(threads.group(1)) if threads else 1
     niti = "1 nit" if t == 1 else f"{t} niti"
@@ -694,8 +696,9 @@ Fajl je samostalan: nema vanjskih skripti ni stilova. Šta koji prikaz znači i 
       <li><b>Širina instrukcija</b> (8, do 4 ili 1 broj odjednom) je određena po registrima u ispisu instrukcije (<code>ymm</code>,
       <code>xmm</code>) i po imenu instrukcije, a udio po uzorcima vremena. Uzorak se ponekad pripiše susjednoj instrukciji ("skid"),
       pa su udjeli približni.</li>
-      <li><b>Niti</b>: M3 i M4 rade na jednoj niti (odluka D8). D19 i D20 rade s timom niti (<code>std::thread</code>, bez OpenMP
-      biblioteke; odluke D19 i D20), broj je u nazivu verzije. Niti koje <b>vrte</b> na barijeri izvršavaju instrukciju <code>pause</code>;
+      <li><b>Niti</b>: M3 i M4 rade na jednoj niti (odluka D8). D19 i D20 rade s timom niti (do 2026-11-30 <code>std::thread</code>, od
+      2026-12-06 OpenMP niti, odluka D26), broj je u nazivu verzije. Sesije finalne verzije od 2026-12-06 su OpenMP; starije, s datumom u nazivu,
+      su <code>std::thread</code>. Niti koje <b>vrte</b> na barijeri izvršavaju instrukciju <code>pause</code>;
       ti ciklusi se broje (faza "Čekanje niti") i dižu CPI. Niti koje <b>spavaju</b> ne troše cikluse. Broj niti računara je iz CPUID-a.</li>
       <li><b>Imena funkcija</b> u sesijama od 2026-11-17 (Release gradnja, bez <code>-g</code>) su nađena po adresi u tabeli simbola
       programa (<code>nm</code>); uzorci jedne funkcije su sabrani, omjeri ponderisani svojim nazivnikom.</li>
@@ -1470,7 +1473,7 @@ function renderGrade() {
   const used = threadsOf(m.timeBase);
   const waitShare = m.phaseShare["Čekanje niti"] || 0;
   if (threads) points.push(used > 1
-    ? `<b>Paralelizam nitima.</b> Program koristi ${used} od ${threads} niti procesora (std::thread, odluke D19 i D20).`
+    ? `<b>Paralelizam nitima.</b> Program koristi ${used} od ${threads} niti procesora (odluke D19 i D20; od D26 OpenMP niti).`
       + (waitShare > 0.5 ? ` ${fmt(waitShare, 0)} % ciklusa niti provedu čekajući jedna drugu na barijeri; ti ciklusi ulaze u CPI.` : "")
     : `<b>Paralelizam nitima.</b> Program koristi 1 od ${threads} niti procesora; ova verzija je serijska (niti dolaze tek u D19).`);
   if (sp && fit) points.push(`<b>Memorija.</b> Tri polja koja Jacobi koristi odjednom imaju ${fmt(fit.mib, 1)} MiB, a L3 keš ${fmt(fit.l3, 0)} MiB: `
