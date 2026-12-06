@@ -514,8 +514,8 @@ void printHardwareInfo() {
               << "  flags: " << SMOKE_BENCH_FLAGS << '\n'
               << "  per_file_flags: " << SMOKE_BENCH_PER_FILE_FLAGS << '\n'
               << "  avx2_kernels: " << SMOKE_BENCH_AVX2_KERNELS << '\n'
-              << "  OpenMP: not enabled\n"
-              << "  std::thread CPU backend: available; Serial remains the default\n"
+              << "  OpenMP: " << SMOKE_BENCH_OPENMP << '\n'
+              << "  CPU backend (OpenMP threads, D26): available; Serial remains the default\n"
               << "  commit: " << SMOKE_BENCH_COMMIT << '\n';
 }
 
@@ -620,8 +620,8 @@ void printCalibration() {
     else std::cout << "unavailable";
     std::cout << '\n'
               << "  vector_isa: " << vectorIsa() << '\n'
-              << "  OpenMP: not enabled\n"
-              << "  std::thread CPU backend: available; Serial remains the default\n"
+              << "  OpenMP: " << SMOKE_BENCH_OPENMP << '\n'
+              << "  CPU backend (OpenMP threads, D26): available; Serial remains the default\n"
               << "  compiler: " << SMOKE_BENCH_COMPILER_ID << ' ' << SMOKE_BENCH_COMPILER_VERSION << '\n'
               << "  build_type: " << SMOKE_BENCH_BUILD_TYPE << '\n'
               << "  variant: " << SMOKE_BENCH_VARIANT << '\n'

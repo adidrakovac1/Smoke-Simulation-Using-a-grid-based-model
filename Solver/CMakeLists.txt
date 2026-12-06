@@ -149,11 +149,40 @@ target_include_directories(smoke_solver
 )
 target_link_libraries(smoke_solver PUBLIC Threads::Threads)
 smoke_set_warnings(smoke_solver)
-# D19: "#pragma omp simd" (lab technique T8) on the ghost-layer copy loops. -fopenmp-simd only makes the
-# compiler read those pragmas; it does NOT turn on OpenMP threads and links no OpenMP runtime library.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  target_compile_options(smoke_solver PRIVATE -fopenmp-simd)
+# D26: OpenMP threads. The CpuParallel backend runs every step as one "#pragma omp parallel" region
+# (SmokeSolver.cpp) with "#pragma omp barrier" / "#pragma omp single" between the phases. -fopenmp also reads
+# the "#pragma omp simd" loops (lab technique T8, D19), which before D26 needed -fopenmp-simd.
+# The runtime is libgomp (part of GCC; on MinGW it is linked statically together with the C++ runtime).
+# Without OpenMP (e.g. AppleClang) the solver still builds: CpuParallel then runs on one thread.
+find_package(OpenMP COMPONENTS CXX)
+if(OpenMP_CXX_FOUND)
+  if(MINGW)
+    # The compiler knows where its own runtime libraries are (find_library does not search there).
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libgomp.a
+                    OUTPUT_VARIABLE SMOKE_GOMP_STATIC OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libwinpthread.a
+                    OUTPUT_VARIABLE SMOKE_WINPTHREAD_STATIC OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
+  if(MINGW AND EXISTS "${SMOKE_GOMP_STATIC}" AND EXISTS "${SMOKE_WINPTHREAD_STATIC}")
+    # MinGW: libgomp.a instead of libgomp-1.dll, so a program that links its C++ runtime statically (the tools
+    # here, TestApp of the visualization) also starts without MSYS2 on PATH. libgomp needs winpthreads.
+    target_compile_options(smoke_solver PUBLIC ${OpenMP_CXX_FLAGS})
+    target_link_libraries(smoke_solver PUBLIC ${SMOKE_GOMP_STATIC} ${SMOKE_WINPTHREAD_STATIC})
+  else()
+    target_link_libraries(smoke_solver PUBLIC OpenMP::OpenMP_CXX)
+  endif()
+  target_compile_definitions(smoke_solver PUBLIC SMOKE_HAS_OPENMP=1)
+  set(SMOKE_OPENMP_STATE "OpenMP ${OpenMP_CXX_VERSION} (threads)")
+else()
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # "omp simd" still works; the thread directives (barrier, single) are then ignored on purpose, and every
+    # team has one thread, so they are not needed.
+    target_compile_options(smoke_solver PRIVATE -fopenmp-simd)
+    target_compile_options(smoke_solver PUBLIC -Wno-unknown-pragmas)
+  endif()
+  set(SMOKE_OPENMP_STATE "no OpenMP: CpuParallel runs on one thread")
 endif()
+message(STATUS "smoke_solver: ${SMOKE_OPENMP_STATE}")
 
 if(SMOKE_DISABLE_VECTORIZATION)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -279,6 +308,7 @@ if(SMOKE_BUILD_BENCH)
     SMOKE_BENCH_COMMIT="${SMOKE_COMMIT}"
     SMOKE_BENCH_AVX2_KERNELS="${SMOKE_AVX2_STATE}"
     SMOKE_BENCH_PER_FILE_FLAGS="${SMOKE_PER_FILE_FLAGS}"
+    SMOKE_BENCH_OPENMP="${SMOKE_OPENMP_STATE}"
   )
   smoke_set_warnings(smoke_bench)
   if(MINGW)

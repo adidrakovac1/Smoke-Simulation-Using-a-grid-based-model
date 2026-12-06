@@ -3,12 +3,16 @@
 #include "DiagnosticsCompute.h"
 #include "Profiler.h"
 #include "SmokeState.h"
-#include "ThreadPool.h"
+#include "CpuFeatures.h"
 #include "stages/ObstacleLists.h"
 #include "stages/Stages.h"
 
 #include <chrono>
 #include <utility>
+
+#if defined(SMOKE_HAS_OPENMP)
+#include <omp.h>
+#endif
 
 namespace smoke {
 
@@ -20,13 +24,18 @@ struct SmokeSolver::Impl {
     long long    steps  = 0;
     // Null when there are no obstacles: then step() takes exactly the path it took before obstacles existed.
     std::unique_ptr<ObstacleLists> obstacles;
-    std::unique_ptr<ThreadPool>    pool;
+    // D26: size of the OpenMP team of every step (1 = no parallel region at all, the serial path).
+    int  threads = 1;
+    // The OpenMP runtime keeps its worker threads between parallel regions, so they are pinned once, in the
+    // first step (see SmokeSolver::step).
+    bool pinned  = false;
 
     explicit Impl(const SolverConfig& cfg) : config(cfg) {
         state.resize(config.grid);
-        if (config.backend == Backend::CpuParallel && config.threads != 1) {
-            pool = std::make_unique<ThreadPool>(config.threads, config.threadWait == ThreadWait::Block);
-        }
+#if defined(SMOKE_HAS_OPENMP)
+        if (config.backend == Backend::CpuParallel)
+            threads = config.threads > 0 ? config.threads : physicalCoreCount();
+#endif
     }
 };
 
@@ -37,18 +46,27 @@ SmokeSolver& SmokeSolver::operator=(SmokeSolver&&) noexcept    = default;
 
 namespace {
 
+/// Slab of thread `tid` out of `threads`: [1 + tid*n/threads, 1 + (tid+1)*n/threads). Together the slabs cover
+/// [1, n + 1) with no gaps and no overlap (the same split as "#pragma omp for schedule(static)" would make
+/// of the planes, but written out, because the step needs the SAME slab for a thread in every phase).
+serial::SlabRange slabOf(int n, int tid, int threads) {
+    return {1 + static_cast<int>((static_cast<long long>(tid) * n) / threads),
+            1 + static_cast<int>((static_cast<long long>(tid + 1) * n) / threads)};
+}
+
 // One simulation step, run by every thread of `team` (decision D19). The phases, and the order of the calls
 // inside each phase, are those of the serial reference step before D19 (git history of this file; the stage
 // functions in Stages.h, e.g. project()); every kernel computes every cell with the same arithmetic, so the
 // result is bit-identical for any number of threads.
 //
 // How the work is split:
-//   * The cell kernels work on z-slabs: thread tid owns the planes ThreadPool::slabOf(nz, tid, size), writes
+//   * The cell kernels work on z-slabs: thread tid owns the planes slabOf(nz, tid, size), writes
 //     only those planes, and refreshes their ghost cells itself (setBoundarySlab).
-//   * team.sync() (a spin barrier) separates two kernels when the second one reads cells of other slabs
-//     written by the first one (neighbours in k, or anywhere for the advection back-trace).
-//   * The obstacle passes walk short lists in a fixed order; they run on thread 0 between two barriers
-//     ("serialPart"), exactly where the reference step runs them.
+//   * team.sync() ("#pragma omp barrier", D26) separates two kernels when the second one reads cells of other
+//     slabs written by the first one (neighbours in k, or anywhere for the advection back-trace).
+//   * The obstacle passes walk short lists in a fixed order; one thread runs them ("#pragma omp single",
+//     "serialPart"), exactly where the reference step runs them; the barrier at the end of "single" makes
+//     their result visible to the whole team.
 //   * Jacobi uses the wavefront schedule (jacobiWavefront), split by rows j.
 // Thread 0 also takes the time of every phase; each phase ends with a barrier, so that is the wall time of
 // the whole team.
@@ -57,12 +75,12 @@ void runStep(SmokeState& st, const SmokeParams& params, const ObstacleLists* obs
     using namespace serial;
     using Clock = std::chrono::steady_clock;
     const GridSize  g      = st.density.size();
-    const SlabRange slab   = ThreadPool::slabOf(g.nz, team.tid, team.size);
+    const SlabRange slab   = slabOf(g.nz, team.tid, team.size);
     const bool      mine   = slab.k0 < slab.k1;
     const bool      timing = team.tid == 0;
     auto serialPart = [&](auto&& work) {
-        if (team.tid == 0) work();
-        team.sync();
+#pragma omp single
+        work();
     };
     Clock::time_point mark = timing ? Clock::now() : Clock::time_point{};
     auto lap = [&](double& outMs) {
@@ -199,25 +217,40 @@ void runStep(SmokeState& st, const SmokeParams& params, const ObstacleLists* obs
     lap(timings[Stage::AdvectScalars]);
 }
 
-void poolBarrier(void* pool) { static_cast<ThreadPool*>(pool)->barrier(); }
-
 } // namespace
 
 void SmokeSolver::step(float dt) {
     Impl& s = *impl_;
     s.timings = StepTimings{};  // timings of the last step only
 
-    ThreadPool* const pool = s.pool.get();
-    const int threads = pool ? pool->numThreads() : 1;
-    auto body = [&](int tid) {
-        const serial::Team team{tid, threads, &poolBarrier, pool, s.config.threadWait == ThreadWait::Block};
+    const bool blocking = s.config.threadWait == ThreadWait::Block;
+    auto body = [&](int tid, int size) {
+        const serial::Team team{tid, size, blocking};
         runStep(s.state, s.config.params, s.obstacles.get(), s.config.jacobiWaveDepth, s.config.jacobiPlanesPerTick,
                 dt, team, s.timings);
     };
-    if (pool && threads > 1)
-        pool->parallelRun(body);
-    else
-        body(0);
+#if defined(SMOKE_HAS_OPENMP)
+    if (s.threads > 1) {
+        // D26: the whole step is ONE OpenMP parallel region; the phases inside are separated by barriers
+        // (runStep). The team size comes from omp_get_num_threads(): the runtime may give fewer threads
+        // than asked for, and the slabs are then simply larger (the result does not depend on the count).
+        const bool pin = !s.pinned;
+#pragma omp parallel num_threads(s.threads)
+        {
+            const int tid = omp_get_thread_num(), size = omp_get_num_threads();
+            // Worker i runs on core i, as with the std::thread pool before D26 (CpuFeatures.h); thread 0 is the
+            // application's own thread and stays unpinned. libgomp has no thread binding on Windows
+            // (OMP_PROC_BIND), so this is done by hand, once.
+            if (pin && tid > 0) pinCurrentThread(tid, size);
+            body(tid, size);
+        }
+        s.pinned = true;
+    } else {
+        body(0, 1);
+    }
+#else
+    body(0, 1);
+#endif
 
     s.lastDt = dt;
     ++s.steps;
@@ -243,7 +276,7 @@ const GridSize&    SmokeSolver::gridSize() const { return impl_->config.grid; }
 SmokeParams&       SmokeSolver::params()         { return impl_->config.params; }
 const SmokeParams& SmokeSolver::params() const   { return impl_->config.params; }
 long long          SmokeSolver::stepCount() const { return impl_->steps; }
-int                SmokeSolver::threadCount() const { return impl_->pool ? impl_->pool->numThreads() : 1; }
+int                SmokeSolver::threadCount() const { return impl_->threads; }
 
 DensityView SmokeSolver::density() const {
     const Field3D& f = impl_->state.density;

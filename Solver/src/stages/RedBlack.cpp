@@ -56,12 +56,14 @@ void redBlackSolve(Field3D& p, const Field3D& div, int iterations, float omega, 
             team.sync();
         } else {
             // Same order as the Jacobi loop: obstacle surface first, then the ghost layer.
+            // D26: the obstacle surface walks one short list in a fixed order, so one thread does it
+            // ("omp single"); the barrier at the end of "single" lets the next red sweep see the result.
             team.sync();
-            if (team.tid == 0) {
+#pragma omp single
+            {
                 extendIntoSolids(p, *obstacles);
                 setBoundary(p, BoundaryKind::Scalar);
             }
-            team.sync();
         }
     }
 }

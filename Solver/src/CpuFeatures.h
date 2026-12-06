@@ -11,7 +11,9 @@ bool avx2Supported();
 
 /// Number of physical processor cores (decision D19): on Windows from GetLogicalProcessorInformation (one
 /// RelationProcessorCore entry per core), elsewhere std::thread::hardware_concurrency(). Never less than 1.
-/// The default team size of the CpuParallel backend (ThreadPool::defaultThreadCount).
+/// The default team size of the CpuParallel backend (D19; since D26 the size of the OpenMP team). Measured on
+/// PC-2 (PERF_LOG.md, P-004): with all logical processors a few steps take 0.5 to 2 s when another program needs
+/// a processor, so the default is one thread per physical core.
 int physicalCoreCount();
 
 /// Pins the CALLING thread, member `index` of a team of `teamSize` threads, so that the team is spread evenly

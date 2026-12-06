@@ -142,8 +142,8 @@ void jacobiWavefront(Field3D& pressure, Field3D& pressure0, const Field3D& div, 
     const GridSize s = pressure.size();
     if (iterations <= 0) {
         // The plain loop leaves pressure = 0 and pressure0 untouched (with a warm start: the old pressure).
-        if (team.tid == 0 && !warmStart) pressure.fill(0.0f);
-        team.sync();
+#pragma omp single
+        if (!warmStart) pressure.fill(0.0f);
         return;
     }
     // Warm start (D20): iteration 1 reads X = pressure, which still holds the result of the previous step
@@ -201,11 +201,12 @@ void jacobiWavefront(Field3D& pressure, Field3D& pressure0, const Field3D& div, 
 
     // The plain loop ends with the last iterate in `pressure` and the one before it in `pressure0`.
     // After one iteration, pressure0 is the starting p = 0 (X was never written here).
-    if (team.tid == 0) {
+    // D26: one thread swaps ("omp single"); its closing barrier publishes the swap to the whole team.
+#pragma omp single
+    {
         if (iterations == 1 && !warmStart) pressure.fill(0.0f);
         if (iterations % 2 == 1) pressure.swap(pressure0);
     }
-    team.sync();
 }
 
 } // namespace smoke::serial

@@ -51,14 +51,19 @@ void setVelocityBoundarySlab(SmokeState& state, SlabRange range);
 
 /// A team of threads that runs one phase together (D19). tid in [0, size); sync() is a barrier for all of
 /// them (does nothing for a team of one). SmokeSolver::step builds it; the serial backend is a team of one.
+///
+/// D26: the team is an OpenMP team. SmokeSolver::step opens one "#pragma omp parallel" region per step and
+/// every thread of it builds its Team from omp_get_thread_num() / omp_get_num_threads(); sync() is an
+/// "#pragma omp barrier" (an orphaned barrier: it binds to the parallel region the calling thread is in).
+/// Every thread of the team must reach every sync() of a phase, as with any OpenMP barrier.
 struct Team {
-    int   tid  = 0;
-    int   size = 1;
-    void (*barrierFn)(void*) = nullptr;
-    void* barrierCtx         = nullptr;
-    bool  blockingWait       = false;  // D20: a barrier costs microseconds (threads sleep), so use fewer of them
-    void  sync() const {
-        if (size > 1) barrierFn(barrierCtx);
+    int  tid          = 0;
+    int  size         = 1;
+    bool blockingWait = false;  // D20: a barrier costs microseconds (threads sleep), so use fewer of them
+    void sync() const {
+        if (size > 1) {
+#pragma omp barrier
+        }
     }
 };
 

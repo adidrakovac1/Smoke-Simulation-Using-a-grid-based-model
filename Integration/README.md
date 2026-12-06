@@ -23,8 +23,10 @@ build\test-app\TestApp.exe
   konfliktu. Pri **prvoj** gradnji na novom računaru opcija se izostavlja, da se biblioteke preuzmu.
 - Terrain scena se otvara prva i prikazuje dim kao komponentu. Kontrole su dostupne iz stavke Smoke u glavnom meniju.
 - Svaka scena u aplikaciji dobija globalni sistem dima; u meniju Smoke moguće je dodati više nezavisnih volumena i zadati im XYZ poziciju i dimenzije.
-- Svaka kutija ima svoj solver s istim postavkama kao scena dima (`CpuParallel`, red-black SOR, niti koje spavaju;
+- Svaka kutija ima svoj solver s istim postavkama kao scena dima (`CpuParallel`, red-black SOR;
   `smokeviz::VisualizationSolverConfig()`, odluke D19 do D21). Kutije se računaju jedna za drugom, jedan korak po frejmu.
+  Od D26 su niti OpenMP: sve kutije dijele iste niti OpenMP runtimea, a kako niti čekaju bira `OMP_WAIT_POLICY` pri
+  pokretanju programa (bez nje libgomp kratko vrti, pa spava).
 
 Upravljanje: desna tipka miša i pomjeranje rotira kameru oko kutije, točkić približava, WASD pomjera centar,
 F12 snima sliku (`smoke_screenshot_N.png` u radnom folderu).
