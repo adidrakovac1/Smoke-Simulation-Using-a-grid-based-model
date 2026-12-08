@@ -13,8 +13,50 @@
 #include "smokeviz/SmokeScene.h"
 #include "smokeviz/SmokeSystem.h"
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <cstdint>
+#include <filesystem>
+#include <system_error>
+
+namespace {
+// The Renderer reads shaders, models and config/settings.json relative to the working directory. A program
+// started from Finder (double click) gets the home folder as its working directory, so nothing is found and
+// every shader falls back to the magenta error shader. If assets/ is not in the working directory, move to the
+// nearest folder above the executable that has assets/shaders (preferably the one that also has config/,
+// i.e. Renderer/; otherwise the assets copy next to the executable).
+void changeToAssetDirectory()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::exists("assets/shaders", ec)) return;
+
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buffer(size + 1, '\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) != 0) return;
+    fs::path dir = fs::weakly_canonical(fs::path(buffer.data()), ec).parent_path();
+
+    fs::path withAssets;
+    for (; !dir.empty(); dir = dir.parent_path()) {
+        if (fs::exists(dir / "assets" / "shaders", ec)) {
+            if (fs::exists(dir / "config", ec)) { withAssets = dir; break; }
+            if (withAssets.empty()) withAssets = dir;
+        }
+        if (dir == dir.root_path()) break;
+    }
+    if (withAssets.empty()) return;
+    fs::current_path(withAssets, ec);
+    if (!ec) spdlog::info("[TestApp] Working directory set to '{}'", withAssets.string());
+}
+} // namespace
+
+#endif
 int main()
 {
+#ifdef __APPLE__
+    changeToAssetDirectory();
+#endif
     spdlog::info("[TestApp] Starting");
 
     Application app;
