@@ -28,6 +28,23 @@ build\test-app\TestApp.exe
   Od D26 su niti OpenMP: sve kutije dijele iste niti OpenMP runtimea, a kako niti čekaju bira `OMP_WAIT_POLICY` pri
   pokretanju programa (bez nje libgomp kratko vrti, pa spava).
 
+### macOS
+
+```
+cmake -S Renderer -B Renderer/build -DCMAKE_BUILD_TYPE=Release
+cmake --build Renderer/build --parallel
+cd Renderer
+./build/test-app/TestApp        # ili ./run.sh
+```
+
+- Kao i na Windowsu, program se pokreće iz foldera `Renderer/`, a `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` se dodaje
+  tek poslije prve gradnje.
+- macOS ima najviše OpenGL 4.1. Renderer zato na macOS-u ima zamjene za funkcije iz 4.2/4.3 i raspored UI-a za
+  Retina ekran, sve iza `#ifdef __APPLE__` (ARCHITECTURE.md, odjeljak 6, tačka 7). Na Windowsu se ništa ne mijenja.
+- Razlike u odnosu na Windows: meni "Cascade Preview" ne prikazuje slike kaskada sjena; bez `libomp`
+  (`brew install libomp`) OpenMP nije dostupan pa `CpuParallel` radi na jednoj niti i dim je sporiji; AVX2 jezgra
+  se na Apple Silicon ne grade. Bistro scena se ne učita ako njeni `.fbx` modeli nisu preuzeti, kao i na Windowsu.
+
 Upravljanje: desna tipka miša i pomjeranje rotira kameru oko kutije, točkić približava, WASD pomjera centar,
 F12 snima sliku (`smoke_screenshot_N.png` u radnom folderu).
 

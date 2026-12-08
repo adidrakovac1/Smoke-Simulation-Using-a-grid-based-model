@@ -767,7 +767,12 @@ void Renderer::RenderDirectionalShadowPass(const FrameSubmission &submission)
     m_debugStats.shadowPassDataAvailable = true;
     // Per-cascade 2D texture views (aliased via glTextureView) make the depth
     // array's individual layers previewable in ImGui::Image.
+#ifdef __APPLE__
+    // No glTextureView on macOS (OpenGL 4.1), so no per-layer preview textures.
+    m_debugStats.shadowMapPreviewAvailable = false;
+#else
     m_debugStats.shadowMapPreviewAvailable = true;
+#endif
     m_debugStats.shadowPassObjectCount = shadowPassObjectCount;
     m_debugStats.shadowMapTextureId = m_directionalShadowMap->GetLayerPreviewTexture(0);
     m_debugStats.shadowMapWidth = m_directionalShadowMap->GetWidth();

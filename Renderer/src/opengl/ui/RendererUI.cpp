@@ -249,6 +249,14 @@ void RendererUI::Draw(int fbW, int fbH,
     FrameSubmission frame;
     scene.BuildSubmission(frame);
 
+#ifdef __APPLE__
+    // On Retina displays the framebuffer is in pixels (e.g. 2x the window size),
+    // while ImGui lays out in window points. From here on fbW/fbH are used only
+    // for UI layout, so switch them to points; the renderer above was already
+    // resized to the full pixel framebuffer (m_vpW/m_vpH).
+    fbW = static_cast<int>(ImGui::GetIO().DisplaySize.x);
+    fbH = static_cast<int>(ImGui::GetIO().DisplaySize.y);
+#endif
     // ── Draw regions ──────────────────────────────────────────────────────────
     DrawTopbar(fbW, scene, stats, scenes, activeSceneIndex, lookMode);
 
@@ -558,7 +566,12 @@ void RendererUI::DrawViewport(int fbW, int fbH,
 
         // ── Bottom-right HUD pills ─────────────────────────────────────────────
         char resBuf[32], dcBuf[32];
+#ifdef __APPLE__
+        // fbW/fbH are window points on macOS; show the real pixel resolution.
+        std::snprintf(resBuf, sizeof(resBuf), "%d × %d", m_vpW, m_vpH);
+#else
         std::snprintf(resBuf, sizeof(resBuf), "%d × %d", fbW, fbH);
+#endif
         std::snprintf(dcBuf, sizeof(dcBuf), "%u draw calls", stats.drawCallCount);
 
         const float pillH = 26.0f;

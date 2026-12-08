@@ -379,6 +379,23 @@ Renderer već ima ono što nam treba za crtanje dima:
    Gruba provjera brzine (PC-2, jedna sesija, 15 ponavljanja, medijan; nije unos u PERF_LOG): korak na ćeliji
    0.075 m je 2.7x, a na 0.06 m 5.6x korak na 0.10 m; 8 izvora i 8 ventilatora mijenjaju korak u granicama šuma
    (−2 % do +4 %). Zadana ćelija je 0.075 m (aplikacija oko 68 FPS); 0.06 m ne staje u frejm od 60 FPS.
+7. (2026-12-08, grana `bugfix/macos-gl41`) **Pokretanje na macOS-u.** macOS daje najviše OpenGL 4.1, a Renderer je
+   koristio funkcije iz 4.2 i 4.3, pa je aplikacija padala (segfault) na prvom prolazu sjena. Na Retina ekranu je
+   osim toga UI izlazio iz prozora. Sve izmjene su **samo unutar `#ifdef __APPLE__`**; kod koji vidi kompajler na
+   Windowsu je isti kao prije (provjereno: fajlovi bez `__APPLE__` blokova i bez komentara jednaki su `HEAD` verziji).
+   - `src/opengl/core/shadows/CascadedShadowMap.cpp`: na macOS-u `glTexImage3D` umjesto `glTexStorage3D` (4.2) i bez
+     pregleda slojeva preko `glTextureView` (4.3). Sjene rade, nema samo slike kaskada u meniju.
+   - `src/opengl/core/Renderer.cpp`: na macOS-u `shadowMapPreviewAvailable = false`, da meni "Cascade Preview" ne
+     traži teksture koje ne postoje.
+   - `src/opengl/core/TextureCubemap.cpp`: na macOS-u `glTexImage2D` za svaku stranu i mip nivo umjesto
+     `glTexStorage2D` (4.2), s istim veličinama.
+   - `src/opengl/ui/RendererUI.cpp`: na Retina ekranu framebuffer je u pikselima (npr. 2x veličina prozora), a ImGui
+     raspoređuje u tačkama prozora. Na macOS-u se raspored UI-a računa iz `ImGui::GetIO().DisplaySize`; Renderer i
+     dalje dobija punu veličinu u pikselima, a oznaka rezolucije prikazuje piksele.
+   **Naučili smo:** `glad` je generisan za 4.6, pa se program gradi i na macOS-u, ali pokazivači na funkcije iz
+   4.2+ ostaju prazni i poziv pada tek u toku rada. Shaderi nisu problem (`ShaderProgram` stavlja `#version` najviše 4.10).
+   Na macOS-u (Apple clang) nema OpenMP-a bez `libomp`, pa `CpuParallel` radi na jednoj niti; AVX2 jezgra se ne grade.
+   Provjera 2026-12-08 (Apple M4): gradnja Release, Terrain se otvara i aplikacija radi bez pada.
 
 Sve ostalo ostaje netaknuto. Ako se pojavi potreba za većom izmjenom, prvo se dogovara u timu
 i upisuje u ovaj odjeljak.
