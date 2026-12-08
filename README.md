@@ -35,6 +35,20 @@ Solver\build\smoke_tests.exe
 Solver\build\smoke_cli.exe --grid 64
 ```
 
+## Brzi početak (macOS)
+
+Solver: iste komande bez `-G "MinGW Makefiles"`, programi su `./Solver/build/smoke_tests` itd.
+Vizualizacija (Renderer s dimom):
+
+```
+cmake -S Renderer -B Renderer/build -DCMAKE_BUILD_TYPE=Release
+cmake --build Renderer/build --parallel
+cd Renderer && ./run.sh
+```
+
+Renderer na macOS-u (OpenGL 4.1, Retina) ima nekoliko izmjena koje važe samo za macOS (`#ifdef __APPLE__`); Windows
+verzija je ista. Detalji i ograničenja: [`Integration/README.md`](Integration/README.md#macos).
+
 ## Status
 
 Solver je implementiran i serijski optimiziran (M0 do M4; PC-2: cijeli korak 2.2x do 3.2x brži od osnove bez

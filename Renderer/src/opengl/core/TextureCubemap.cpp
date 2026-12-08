@@ -66,11 +66,32 @@ TextureCubemap TextureCubemap::CreateRenderTarget(int size,
 
     glGenTextures(1, &texture.m_id);
     glBindTexture(GL_TEXTURE_CUBE_MAP, texture.m_id);
+#ifdef __APPLE__
+    // macOS caps at OpenGL 4.1: glTexStorage2D (4.2) is unavailable, so allocate
+    // every face and mip level with glTexImage2D (same sizes glTexStorage2D uses).
+    for (int level = 0; level < texture.m_mipLevels; ++level)
+    {
+        const GLsizei levelSize = std::max(1, texture.m_width >> level);
+        for (GLenum face = 0; face < 6; ++face)
+        {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
+                         level,
+                         static_cast<GLint>(internalFormat),
+                         levelSize,
+                         levelSize,
+                         0,
+                         GL_RGBA,
+                         GL_FLOAT,
+                         nullptr);
+        }
+    }
+#else
     glTexStorage2D(GL_TEXTURE_CUBE_MAP,
                    texture.m_mipLevels,
                    internalFormat,
                    static_cast<GLsizei>(texture.m_width),
                    static_cast<GLsizei>(texture.m_height));
+#endif
 
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(minFilter));
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(magFilter));

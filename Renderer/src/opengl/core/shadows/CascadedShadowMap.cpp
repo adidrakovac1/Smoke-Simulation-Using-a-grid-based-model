@@ -14,6 +14,23 @@ CascadedShadowMap::CascadedShadowMap(uint32_t width, uint32_t height)
     }
 
     glBindTexture(GL_TEXTURE_2D_ARRAY, m_depthTextureArray);
+#ifdef __APPLE__
+    // macOS caps at OpenGL 4.1: glTexStorage3D (4.2) is unavailable, so use
+    // mutable storage with a single mip level instead.
+    glTexImage3D(
+        GL_TEXTURE_2D_ARRAY,
+        0,
+        GL_DEPTH_COMPONENT32F,
+        static_cast<GLsizei>(m_width),
+        static_cast<GLsizei>(m_height),
+        static_cast<GLsizei>(kNumCascades),
+        0,
+        GL_DEPTH_COMPONENT,
+        GL_FLOAT,
+        nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+#else
     // Immutable storage is required for glTextureView, which we use below to
     // alias each array layer as a 2D texture for ImGui previews.
     glTexStorage3D(
@@ -23,6 +40,7 @@ CascadedShadowMap::CascadedShadowMap(uint32_t width, uint32_t height)
         static_cast<GLsizei>(m_width),
         static_cast<GLsizei>(m_height),
         static_cast<GLsizei>(kNumCascades));
+#endif
 
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -39,6 +57,8 @@ CascadedShadowMap::CascadedShadowMap(uint32_t width, uint32_t height)
     // Per-layer 2D views for ImGui preview. glTextureView aliases a range of
     // layers from a source texture as a new target — here one layer each.
     // The views share storage; no per-frame blits or copies are needed.
+    // macOS (OpenGL 4.1) has no glTextureView (4.3): previews stay 0 there.
+#ifndef __APPLE__
     glGenTextures(kNumCascades, m_layerPreviewTextures.data());
     for (uint32_t i = 0; i < kNumCascades; ++i) {
         glTextureView(
@@ -60,6 +80,7 @@ CascadedShadowMap::CascadedShadowMap(uint32_t width, uint32_t height)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
+#endif
 
     glGenFramebuffers(1, &m_fbo);
     if (m_fbo == 0) {
