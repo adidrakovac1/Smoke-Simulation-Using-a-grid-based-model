@@ -396,6 +396,13 @@ Renderer već ima ono što nam treba za crtanje dima:
    4.2+ ostaju prazni i poziv pada tek u toku rada. Shaderi nisu problem (`ShaderProgram` stavlja `#version` najviše 4.10).
    Na macOS-u (Apple clang) nema OpenMP-a bez `libomp`, pa `CpuParallel` radi na jednoj niti; AVX2 jezgra se ne grade.
    Provjera 2026-12-08 (Apple M4): gradnja Release, Terrain se otvara i aplikacija radi bez pada.
+7a. (2026-12-08) **Pokretanje iz Findera na macOS-u.** `test-app/src/main.cpp`: Renderer traži `assets/` i
+   `config/settings.json` relativno od radnog foldera. Program pokrenut dvoklikom dobija home folder kao radni,
+   pa nijedan shader nije nađen i sve se crta zamjenskim magenta shaderom (sve "roze"). Na macOS-u, ako `assets/shaders`
+   nije u radnom folderu, `main` prije svega drugog prelazi u najbliži folder iznad programa koji ima `assets/shaders`
+   (prvo onaj koji ima i `config/`, tj. `Renderer/`; inače kopiju `assets/` pored programa). Samo unutar
+   `#ifdef __APPLE__`; `unifdef -U__APPLE__` daje fajl jednak `HEAD` verziji.
+   Provjera 2026-12-08: `TestApp` pokrenut iz `~`: u logu nema magenta shadera ni poruke da `settings.json` nedostaje.
 
 Sve ostalo ostaje netaknuto. Ako se pojavi potreba za većom izmjenom, prvo se dogovara u timu
 i upisuje u ovaj odjeljak.
