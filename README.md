@@ -6,6 +6,8 @@ uz mjerenje šta je koja tehnika donijela, i na kraju prikaz dima u OpenGL rende
 
 **Tim:** Ermin Hadžić, Ajdin Đinalić, Adi Drakovac.
 
+> **Ovo je CPU implementacija projekta.** Idući dio projekta je GPU implementacija iste simulacije dima.
+
 ![Dim na 64³](docs/plan/img/mviz_64.png)
 
 ## Sadržaj
@@ -91,7 +93,8 @@ zaključci su opisani u [`docs/plan/PROFILE.md`](docs/plan/PROFILE.md) i [`docs/
 
 | Folder | Šta je |
 | :--- | :--- |
-| `Solver/` | **Naš kod**: simulacija dima. Samostalan CMake projekat, bez OpenGL-a; gradi se bez renderera i bez interneta. [`Solver/README.md`](Solver/README.md) |
+| `Solver/` | **Naš kod, CPU implementacija**: simulacija dima. Samostalan CMake projekat, bez OpenGL-a; gradi se bez renderera i bez interneta. [`Solver/README.md`](Solver/README.md) |
+| `GPU/` | GPU implementacija iste simulacije, idući dio projekta (još bez koda). [`GPU/README.md`](GPU/README.md) |
 | `Integration/` | Spoj Solvera i Renderera: ray marching dima, prepreke iz `.obj` fajlova, scena kuće. [`Integration/README.md`](Integration/README.md) |
 | `Renderer/` | OpenGL forward renderer prethodnog tima (tuđi kod; mijenja se samo po popisu u `docs/plan/ARCHITECTURE.md`, odjeljak 6). [`Renderer/README.md`](Renderer/README.md) |
 | `docs/` | Literatura (PDF), Windows uputstvo, prezentacija i planovi u [`docs/plan/`](docs/plan/README.md). |
@@ -312,7 +315,7 @@ scena kuće); desni klik + miš rotira kameru, `X` skriva panel, `TAB` oslobađa
 Solver je implementiran, serijski optimiziran (M4: vektorizacija, AVX2 po fajlu uz provjeru procesora, fuzija
 jezgara) i paraleliziran OpenMP nitima (odluke D19 i D26), bit po bit isti kao serijska verzija za svaki broj niti.
 Serijski backend je i dalje zadani i referentni. Rezultati mjerenja (ubrzanje S, Δ, E) su u
-[`docs/plan/PERF_LOG.md`](docs/plan/PERF_LOG.md); GPU nije u planu (odluka D8).
+[`docs/plan/PERF_LOG.md`](docs/plan/PERF_LOG.md); GPU nije dio ove, CPU faze (odluka D8), nego ide u idući dio projekta.
 
 Urađeno poslije serijske faze (plan: [`docs/plan/EXECUTION_PLAN.md`](docs/plan/EXECUTION_PLAN.md)):
 
