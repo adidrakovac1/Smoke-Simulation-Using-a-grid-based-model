@@ -16,9 +16,15 @@
 | [OBSTACLES.md](OBSTACLES.md) | Prepreke u kutiji: voxelizacija mesha, rijetke liste, fizika na površini, testovi, trošak |
 | [REPORT_DRAFT.md](REPORT_DRAFT.md) | Nacrt izvještaja o serijskoj fazi: algoritam, tačnost, tabela S/Δ/E, profil, prepreke |
 | [TODO/MOBS_HANDOFF.md](TODO/MOBS_HANDOFF.md) | Privremeno: gdje je rad stao i šta je sljedeće |
+| [img/](img/) | Slike iz provjere bez ruku (M-VIZ, M-OBS) |
+| `../PREZENTACIJA.md` | Materijal za prezentaciju: dim u kući, ventilatori, prozori, pokretne prepreke |
+| `../../perf/` | Mjerenja (`results.csv`), runde i uProf izvještaji (`perf/uprof/report_v2.html`) |
 | [CLAUDE_PROMPT.md](CLAUDE_PROMPT.md) | Promptovi za Claude CLI |
 | `../reference/PRS_Vektorizacija/` | Laboratorijski primjer vektorizacije (izvor tehnika nivoa 1) |
 | `../Windows_Setup_Uputstvo.pdf` | Instalacija alata i pokretanje renderera na Windowsu |
+| `../../README.md` | Gradnja i pokretanje na Windowsu, macOS-u i Linuxu |
 | `../../CLAUDE.md` | Pravila koja Claude CLI čita automatski |
 
-Redoslijed čitanja za novog člana: Windows uputstvo, pa ARCHITECTURE, PLAN, MATH, VERIFICATION.
+Redoslijed čitanja za novog člana: glavni `README.md` (gradnja i pokretanje; na Windowsu i PDF uputstvo), pa
+ARCHITECTURE, PLAN, MATH, VERIFICATION. Tabela odluka D1 do D26 je u PLAN.md; detalji su u dokumentima na koje se
+odluke odnose (ARCHITECTURE, PERF_LOG, OBSTACLES...).

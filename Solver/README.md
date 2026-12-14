@@ -14,7 +14,16 @@ cmake --build Solver/build --parallel
 ```
 (Pokreće se iz korijena repozitorija. Gradnja je po zadanom **Release**.)
 
-Linux / macOS: isto, bez `-G "MinGW Makefiles"`.
+Linux / macOS: isto, bez `-G "MinGW Makefiles"`. Instalacija alata po sistemu, OpenMP na macOS-u (`libomp`) i
+poznati padovi testova na macOS-u: [glavni README](../README.md#šta-se-gradi).
+
+CMake pri konfiguraciji ispisuje šta je uključeno; to treba pogledati prije mjerenja:
+- `smoke_solver: AVX2 kernels built (run-time check)` ili `no AVX2 kernels` (ARM, ili `-DSMOKE_ENABLE_AVX2=OFF`);
+- `smoke_solver: OpenMP ... (threads)` ili `no OpenMP: CpuParallel runs on one thread`.
+
+Opcije gradnje (`-D...=ON/OFF`): `SMOKE_BUILD_CLI/TESTS/BENCH/LAB/PROF` (koji programi se grade, zadano svi),
+`SMOKE_DISABLE_VECTORIZATION` (osnova B0), `SMOKE_ENABLE_AVX2`, `SMOKE_PROFILE_BUILD` (simboli za profiler, u
+zasebnom folderu `Solver/build-prof`), `SMOKE_ADVECTION_GATHER` (ručna AVX2 gather advekcija, zadano isključena).
 
 | Program | Čemu služi |
 | :--- | :--- |
@@ -27,8 +36,9 @@ Linux / macOS: isto, bez `-G "MinGW Makefiles"`.
 
 `smoke_demo` bez argumenata (mreža 64³, 100 koraka, 3 runde) traje oko pola minute; `smoke_demo --puno` radi
 mreže 32³ do 128³ (nekoliko minuta). Ostale opcije: `--grid N`, `--koraci K`, `--runde R`, `--niti T`, `--bez-jezgara`.
-Verzija C je serijska po zadanim postavkama; `--niti T` izričito uključuje eksperimentalni CPU paralelni backend.
-`smoke_bench` također prima `--niti T` za mjerenje tog backenda; bez opcije uvijek mjeri serijski backend.
+Verzija C je serijska po zadanim postavkama; `--niti T` uključuje paralelni backend `CpuParallel` (OpenMP niti,
+odluke D19 i D26, bit po bit isti rezultat kao serijski). `smoke_cli` i `smoke_bench` također primaju `--niti T`;
+bez opcije uvijek rade serijski backend.
 Na Windowsu `smoke_demo --odvojeno` otvara tri zasebne konzole (A, B i C), pokreće ih redom radi poštenog
 mjerenja, a svaki prozor ostaje otvoren do Enter. Na macOS-u ista opcija pokreće A, B i C redom i sprema
 njihove ispise u `smoke_demo_A.txt`, `smoke_demo_B.txt` i `smoke_demo_C.txt` pored izvršne datoteke; postojeći
@@ -48,7 +58,9 @@ Neoptimizirana verzija je M3 kod (commit `73ceb9e`), kopiran u `demo/M3Solver.in
 `--kernel advekcija`) traje nekoliko sekundi i pokazuje ubrzanje **jednog jezgra** (Jacobi i advekcija). Ubrzanje cijelog koraka, mjereno po protokolu iz `../docs/plan/OPTIMIZATION.md` (odjeljak 4,
 odluka D10), je u `../docs/plan/PERF_LOG.md`.
 
-Primjeri: `smoke_cli --grid 128 --steps 200`, `smoke_cli --nx 64 --ny 128 --nz 64 --quiet`.
+Primjeri: `smoke_cli --grid 128 --steps 200`, `smoke_cli --nx 64 --ny 128 --nz 64 --quiet`,
+`smoke_cli --grid 64 --niti 8 --solver rbgs --omega 1.5 --warm` (postavke vizualizacije, odluka D20).
+Sve opcije: `smoke_cli --help`.
 Benchmark: `Solver/build/smoke_bench --steps 100 --warmup 10 --output perf.csv`;
 kalibracija: `Solver/build/smoke_bench --calibrate`; hardver i opcije gradnje: `Solver/build/smoke_bench --hwinfo`;
 konvergencija Jacobija (divergencija i ostatak za K = 10 do 1000): `Solver/build/smoke_bench --convergence`
@@ -66,21 +78,32 @@ Ako Windows blokira `smoke_tests.exe` ("Application Control policy"), iste testo
 ## Šta je u folderima
 
 ```
-include/smoke/   javni headeri; SmokeSolver.h je jedina klasa koju drugi koriste
-src/             implementacija; src/stages/ ima po jednu datoteku za svaku fazu koraka
-apps/smoke_cli/  konzolni program
-tests/           testovi (doctest, odluka D5); pokretanje: smoke_tests ili smoke_cli --selftest
-third_party/     doctest.h (zapakovan u repozitorij, bez preuzimanja pri gradnji)
-bench/           mjerenje
-reference/       referentni rezultati (kasnije)
+include/smoke/    javni headeri; SmokeSolver.h je jedina klasa koju drugi koriste
+src/              implementacija; src/stages/ ima po jednu datoteku za svaku fazu koraka (+ *_avx2.cpp)
+apps/smoke_cli/   konzolni program
+apps/smoke_prof/  ustaljeno opterećenje za profiler
+apps/common/      zajednički pomoćni headeri (PGM slike, scenariji prepreka)
+tests/            testovi (doctest, odluka D5); pokretanje: smoke_tests ili smoke_cli --selftest
+third_party/      doctest.h (zapakovan u repozitorij, bez preuzimanja pri gradnji)
+bench/            smoke_bench (mjerenje, referenca, kalibracija)
+lab/              smoke_lab: stare (M3) i demonstracijske verzije jezgara
+demo/             smoke_demo: M3 kod (M3Solver.inc) preveden bez i s vektorizacijom
+reference/        referentni rezultati serijske verzije po računaru (pc1, pc2)
 ```
 
-## Stanje (2026-11-12)
+## Stanje (2026-12-13)
 
 Radi cijeli korak s opcionim vorticity confinementom, serijski optimiziran u M4 (vektorizacija, AVX2 po fajlu,
 fuzija jezgara u advekciji); rezultat je bit po bit isti kao referenca snimljena prije optimizacije.
-Prepreke (`SmokeSolver::setObstacles`, `ObstacleGrid`, `voxelize`, `loadObj`) su opisane u
-`../docs/plan/OBSTACLES.md`. 65 testova: T1 do T10, prepreke, raspon slojeva (`SlabRange`) i zasebne provjere
-verzija A/B/C iz demonstracije.
+Paralelni backend `CpuParallel` (D19, od D26 OpenMP: jedna paralelna regija po koraku, wavefront Jacobi) je bit po
+bit isti kao serijski za svaki broj niti; serijski je i dalje zadani u `SolverConfig{}`. Opcije koje mijenjaju
+rezultat ili brzinu (D20): topli start pritiska, red-black SOR, spavanje niti (`ThreadWait::Block`).
+Prepreke (`SmokeSolver::setObstacles`, `ObstacleGrid`, `voxelize`, `loadObj`), pokretne prepreke i ćelije za
+izlaz (D23) te gašenje dima (D25, zadano isključeno) su opisani u `../docs/plan/OBSTACLES.md`.
+Do 8 izvora i 8 ventilatora (D22, `../docs/plan/MATH.md`, odjeljak 3).
+
+`smoke_tests` ima 87 test slučajeva: T1 do T10, prepreke, D23, D25, raspon slojeva (`SlabRange`), paralelni
+backend i zasebne provjere verzija A/B/C iz demonstracije. Na macOS-u bez OpenMP-a dva padaju (objašnjenje u
+[glavnom README-u](../README.md#macos)).
 Mjerenje s preprekom: `smoke_bench --obstacle sphere|blanket`; opterećenje za profiler: `smoke_prof`.
 Zadani confinement `ε = 5` vizualno je podešen na 64³; `smoke_cli --vorticity-eps 0` ga isključuje.

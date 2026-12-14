@@ -39,7 +39,7 @@ simulacije), [VERIFICATION.md](VERIFICATION.md) (kako provjeravamo tačnost i mj
   ne diramo, nema konflikata pri spajanju i nema rizika da nešto pokvarimo.
 - Mjerenja ubrzanja moraju biti čista. Ako solver radi u konzolnom programu bez prozora,
   vrijeme nije zagađeno crtanjem.
-- OpenMP, SIMD i kasnije GPU mijenjaju samo `Solver/`. Renderer ostaje isti.
+- OpenMP i SIMD mijenjaju samo `Solver/`; GPU implementacija ide u zaseban folder `GPU/` (D27). Renderer ostaje isti.
 - Svako od troje može raditi na svom dijelu bez čekanja drugih.
 
 ---

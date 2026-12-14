@@ -7,10 +7,11 @@ Solver i dalje nema OpenGL, a Renderer i dalje ne zna da dim postoji.
 
 ## Kako se gradi i pokreće
 
-Gradi se zajedno s Rendererovom test aplikacijom (nije samostalan projekat):
+Gradi se zajedno s Rendererovom test aplikacijom (nije samostalan projekat). Instalacija alata po sistemu
+(Windows, macOS, Linux) je u [glavnom README-u](../README.md#šta-se-gradi). Windows:
 
 ```
-cmake -S Renderer -B Renderer/build -G "MinGW Makefiles" -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+cmake -S Renderer -B Renderer/build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_FULLY_DISCONNECTED=ON
 cmake --build Renderer/build --parallel
 cd Renderer
 build\test-app\TestApp.exe
@@ -21,7 +22,11 @@ build\test-app\TestApp.exe
 - `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` kaže CMake-u da koristi već preuzete biblioteke. Bez toga Rendererov
   CMake pri svakom konfigurisanju pokušava osvježiti `stb` (prati granu `master`) i na PC-2 pada na git
   konfliktu. Pri **prvoj** gradnji na novom računaru opcija se izostavlja, da se biblioteke preuzmu.
+- `-DCMAKE_BUILD_TYPE=Release` se navodi izričito: Rendererov CMake sam ne bira tip gradnje, a solver je
+  pisan i mjeren samo u Release gradnji.
 - Terrain scena se otvara prva i prikazuje dim kao komponentu. Kontrole su dostupne iz stavke Smoke u glavnom meniju.
+- Redoslijed scena (tipke `1`, `2`, ...): Terrain, Bistro (samo ako su njeni modeli preuzeti), četiri Capture
+  scene, scena dima, scena kuće.
 - Svaka scena u aplikaciji dobija globalni sistem dima; u meniju Smoke moguće je dodati više nezavisnih volumena i zadati im XYZ poziciju i dimenzije.
 - Svaka kutija ima svoj solver s istim postavkama kao scena dima (`CpuParallel`, red-black SOR;
   `smokeviz::VisualizationSolverConfig()`, odluke D19 do D21). Kutije se računaju jedna za drugom, jedan korak po frejmu.
@@ -37,12 +42,14 @@ cd Renderer
 ./build/test-app/TestApp        # ili ./run.sh
 ```
 
-- Kao i na Windowsu, program se pokreće iz foldera `Renderer/`, a `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` se dodaje
-  tek poslije prve gradnje.
+- `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` se, kao i na Windowsu, dodaje tek poslije prve gradnje.
+- Na macOS-u `TestApp` sam prelazi u folder `Renderer/` ako u radnom folderu nema `assets/shaders`, pa se može
+  pokrenuti i iz drugog foldera ili dvoklikom iz Findera (`main.cpp`, samo iza `#ifdef __APPLE__`).
 - macOS ima najviše OpenGL 4.1. Renderer zato na macOS-u ima zamjene za funkcije iz 4.2/4.3 i raspored UI-a za
   Retina ekran, sve iza `#ifdef __APPLE__` (ARCHITECTURE.md, odjeljak 6, tačka 7). Na Windowsu se ništa ne mijenja.
-- Razlike u odnosu na Windows: meni "Cascade Preview" ne prikazuje slike kaskada sjena; bez `libomp`
-  (`brew install libomp`) OpenMP nije dostupan pa `CpuParallel` radi na jednoj niti i dim je sporiji; AVX2 jezgra
+- Razlike u odnosu na Windows: meni "Cascade Preview" ne prikazuje slike kaskada sjena; AppleClang nema
+  OpenMP, pa bez `libomp` `CpuParallel` radi na jednoj niti i dim je sporiji. `brew install libomp` nije dovoljan:
+  CMake-u se putanje daju ručno (`-DOpenMP_CXX_FLAGS=...`, glavni [README](../README.md#macos)); AVX2 jezgra
   se na Apple Silicon ne grade. Bistro scena se ne učita ako njeni `.fbx` modeli nisu preuzeti, kao i na Windowsu.
 
 Upravljanje: desna tipka miša i pomjeranje rotira kameru oko kutije, točkić približava, WASD pomjera centar,
@@ -133,6 +140,8 @@ set SMOKE_AUTOSHOT_FILE=C:\putanja\slika.png
 set SMOKE_AUTOSHOT_GRID=128        (opcionalno; zadano 64)
 build\test-app\TestApp.exe
 ```
+
+macOS / Linux (iz `Renderer/`): `SMOKE_AUTOSHOT_STEPS=260 SMOKE_AUTOSHOT_FILE=slika.png ./build/test-app/TestApp`.
 
 Program uradi zadani broj koraka, snimi sliku prozora i zatvori se. Tako su napravljene slike u `docs/plan/img/`.
 
