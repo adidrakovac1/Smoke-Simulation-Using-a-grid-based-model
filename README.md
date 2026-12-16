@@ -126,6 +126,17 @@ Zajednička pravila za sve sisteme:
 
 Detaljno uputstvo sa slikama: [`docs/Windows_Setup_Uputstvo.pdf`](docs/Windows_Setup_Uputstvo.pdf). Ukratko:
 
+> **Važno: gdje se kucaju komande.**
+> - Komande za gradnju i pokretanje u koracima 2 i 3 su napisane za **PowerShell ili `cmd`**: putanje s `\`, npr.
+>   `Solver\build\smoke_tests.exe`. Prije toga `C:\msys64\ucrt64\bin` mora biti u `PATH`-u (korak 1.3).
+> - **MSYS2 UCRT64 terminal** (bash) služi samo za instalaciju alata (korak 1.2). Ako se i gradi i pokreće iz
+>   njega, putanje se pišu s **`/`**, npr. `./Solver/build/smoke_tests.exe` i `./build/test-app/TestApp.exe`,
+>   jer bash briše znak `\`, pa komanda s `\` javi da program ne postoji.
+> - **Vizualizacija (`TestApp.exe`) treba MSYS2 u `PATH`-u i kad se pokreće.** Solver programi su statički
+>   povezani i rade bilo gdje, ali `TestApp.exe` nije. Bez `C:\msys64\ucrt64\bin` u `PATH`-u, npr. pri pokretanju
+>   dvoklikom, javi da nedostaje DLL (npr. `libstdc++-6.dll`). Najlakše je pokretati ga preko `Renderer\run.bat`,
+>   koji sam doda `PATH`.
+
 ### 1. Alati
 
 1. Instalirati [MSYS2](https://www.msys2.org/) u `C:\msys64`.
@@ -178,7 +189,9 @@ cmake -S Renderer -B Renderer/build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Rele
 
 `TestApp.exe` se pokreće **iz foldera `Renderer/`** (shaderi i `config/settings.json` se traže relativno od
 radnog foldera). Umjesto ručnih komandi može i `Renderer\build.bat` (gradi u `Renderer\build-short` i pokreće) te
-`Renderer\run.bat` (samo pokreće); obje skripte same dodaju `C:\msys64\ucrt64\bin` u `PATH`.
+`Renderer\run.bat` (samo pokreće); obje skripte same dodaju `C:\msys64\ucrt64\bin` u `PATH`. Za razliku od
+Solver programa, `TestApp.exe` **nije** statički povezan: pokrenut bez MSYS2 u `PATH`-u (npr. dvoklikom) javi da
+nedostaje `libstdc++-6.dll` ili sličan DLL. Zato ga je najsigurnije pokretati preko `run.bat`.
 
 ---
 
@@ -303,6 +316,8 @@ scena kuće); desni klik + miš rotira kameru, `X` skriva panel, `TAB` oslobađa
 | Problem | Rješenje |
 | :--- | :--- |
 | `cmake` ili `g++` nije prepoznat (Windows) | `C:\msys64\ucrt64\bin` nije u `PATH`-u; raditi iz MSYS2 UCRT64 terminala ili dodati u `PATH`. |
+| `TestApp.exe` javi da nedostaje `libstdc++-6.dll`, `libgcc_s_seh-1.dll` ili `libwinpthread-1.dll` (Windows) | `TestApp.exe` nije statički povezan i traži MSYS2 DLL-ove. Pokrenuti ga preko `Renderer\run.bat` ili dodati `C:\msys64\ucrt64\bin` u `PATH`. |
+| Komanda s `\` (npr. `Solver\build\smoke_tests.exe`) javi da program ne postoji (Windows) | Komanda je kucana u MSYS2 bash terminalu, koji briše `\`. Tamo pisati `/` (`./Solver/build/smoke_tests.exe`) ili raditi iz PowerShella ili `cmd`-a. |
 | Konfiguracija Renderera pada na `stb` / git konfliktu | Dodati `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` (samo poslije prve uspješne konfiguracije). |
 | Sve u prozoru je roze / magenta | Program nije pokrenut iz `Renderer/`, pa ne nalazi shadere. `cd Renderer` pa pokrenuti. |
 | Windows blokira `smoke_tests.exe` ("Application Control policy") | Iste testove pokreće `Solver\build\smoke_cli.exe --selftest`. |
