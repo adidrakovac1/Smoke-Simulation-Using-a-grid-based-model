@@ -14,7 +14,8 @@ za cijeli korak, wavefront Jacobi, fuzija jezgara), bit po bit istu kao serijska
 (2026-12-06):** niti su OpenMP (`#pragma omp parallel` / `barrier` / `single`, `libgomp`), `ThreadPool.h` je obrisan.
 Vizualizacija (`Integration/`) koristi `CpuParallel`; ostali programi ga uključuju sa `--niti T`. GPU ostaje van
 ove, CPU faze (D8); **D27 (2026-12-13):** GPU je idući dio projekta, u folderu `GPU/` (`GPU/README.md`), a `Solver/` je
-CPU referenca; `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
+CPU referenca; **D28 (2026-12-16):** GPU je OpenGL 4.3 compute, gradi se i pokreće odvojeno, i zbog njega se ništa u
+`Solver/`, `Integration/` i `Renderer/` ne mijenja; `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
 red-black SOR i spavanje niti (`ThreadWait::Block`, niži CPI) su opcije koje mijenjaju rezultat ili brzinu;
 zadani `SmokeParams{}` je i dalje referenca, a vizualizacija koristi red-black SOR (MATH.md 5.1). Ostale tehnike
 koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
