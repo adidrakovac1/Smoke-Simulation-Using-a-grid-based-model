@@ -1,10 +1,11 @@
 # GPU implementacija (idući dio projekta)
 
-Ovaj folder sadrži **GPU implementaciju** iste simulacije dima (odluke D27 i D28,
-[`docs/plan/PLAN.md`](../docs/plan/PLAN.md)). Tehnologija je **OpenGL 4.3 compute shaderi**.
+Ovaj folder sadrži **GPU implementaciju** iste simulacije dima (odluke D27, D28 i D29,
+[`docs/plan/PLAN.md`](../docs/plan/PLAN.md)). Tehnologija je **OpenGL**:
+compute shaderi na Windowsu i Linuxu (4.3+), fragment shaderi na macOS-u (4.1), s istim formulama (odjeljak 3).
 
-> **Status:** urađeni su G0 (provjera računara) i G1 (kostur `GpuSolver`, polja na GPU-u). Faze simulacije
-> (G2) još nisu napisane. Plan je ispod, u odjeljku 4.
+> **Status (2026-12-23):** sve faze simulacije rade na GPU-u (G2), poređenje s CPU-om postoji (G3, mjerenja nisu
+> završena), a scena kuće i scena dima iz CPU dijela rade s GPU dimom (G4). Provjereno na Macu, na Windowsu još nije.
 
 ## 1. Pravila: GPU je potpuno odvojen od CPU dijela (D28)
 
@@ -17,7 +18,8 @@ Ovaj folder sadrži **GPU implementaciju** iste simulacije dima (odluke D27 i D2
     bi obje verzije simulirale isto i izvještavale isto;
   - `Renderer/external/glad` (OpenGL loader), koji se kompajlira po putanji;
   - kasnije (G3) biblioteku `smoke_solver` kao **referencu** za poređenje i mjerenje, u zasebnom programu.
-- Fajlovi iz `Solver/src/` se ne uključuju: GPU faze se pišu iznova prema [`MATH.md`](../docs/plan/MATH.md),
+- Iz `Solver/src/` se uzimaju samo `Voxelizer.cpp` i `ObjLoader.cpp`, i to u `smoke_gpu_viz`: to je učitavanje modela
+  i priprema prepreka prije simulacije, ne korak simulacije. GPU faze se pišu iznova prema [`MATH.md`](../docs/plan/MATH.md),
   istim redoslijedom.
 - GPU klasa se zove `smoke::gpu::GpuSolver` (ne `SmokeSolver`), da bi CPU referenca i GPU verzija mogle biti
   u istom programu za poređenje.
@@ -40,35 +42,71 @@ Ako Renderer već ima `Renderer/build/_deps/glfw-src`, preuzimanje se može pres
 
 | Izlazni kod | Značenje |
 | ---: | :--- |
-| 0 | OpenGL 4.3+ postoji, probni compute shader daje tačno CPU rezultat, `GpuSolver` radi |
+| 0 | na svakom putu koji računar ima probni shader daje tačno CPU rezultat i `GpuSolver` radi |
 | 1 | greška ili pogrešan rezultat (ispis kaže šta) |
-| 2 | nema OpenGL 4.3 (compute shadera) na ovom računaru, npr. macOS |
+| 2 | OpenGL 4.1+ kontekst se ne može napraviti |
 
 Rezultat na računarima:
 
 | Računar | GPU | OpenGL | Rezultat |
 | :--- | :--- | :--- | :--- |
-| PC-1 (Apple M4, macOS) | Apple M4 | 4.1 | kod 2: nema compute shadera (provjereno 2026-12-16) |
+| PC-1 (Apple M4, macOS) | Apple M4 | 4.1 | kod 0, put `fragment` (provjereno 2026-12-23) |
 | PC-2 (Ryzen 5 5500, Windows) | nije provjereno | nije provjereno | nije pokrenuto |
 
-## 3. macOS i Metal: PROVJERITI
+### Scena kuće s GPU dimom (`smoke_gpu_viz`)
 
-macOS podržava OpenGL samo do verzije 4.1, a compute shaderi traže 4.3. Zato OpenGL GPU verzija **ne radi
-na Macu**. Na Macu se GPU dio gradi, ali `smoke_gpu_check` vraća kod 2.
+Zaseban build folder, jer se gradi i Renderer (prvi put preuzima njegove biblioteke):
 
-Moguća Mac verzija preko **Metala** je otvoreno pitanje i ostavljeno joj je mjesto u
-[`metal/README.md`](metal/README.md). **PROVJERITI** prije bilo kakvog koda: da li tim to želi, koliko posla
-traži i kako bi se mjerenja s Metala poredila s OpenGL mjerenjima na drugom računaru.
+```
+cmake -S GPU -B GPU/build-viz -DCMAKE_BUILD_TYPE=Release -DSMOKE_GPU_BUILD_VIZ=ON
+cmake --build GPU/build-viz --parallel
+./GPU/build-viz/smoke_gpu_viz
+```
+
+Na Windowsu se dodaje `-G "MinGW Makefiles"`, a program je `GPU\build-viz\smoke_gpu_viz.exe`. Tipka `1` je kuća, `2`
+scena dima; upravljanje je isto kao u CPU verziji. Scene su fajlovi iz `Integration/`, nepromijenjeni: kompajliraju se
+uz `viz/include/smoke/SmokeSolver.h`, klasu istog imena koja posao šalje u `GpuSolver`. Zato u logu scene i dalje piše
+`CpuParallel, 0 threads`; red `this solver runs on the GPU` kaže šta stvarno radi. Gustina se crta direktno iz teksture
+na GPU-u. Izuzetak je panel prozora kuće (D25), koji računa srednju gustinu na CPU-u, pa scena kuće svaki korak
+kopira gustinu na CPU samo za te brojeve.
+
+### Poređenje s CPU-om (`smoke_gpu_compare`)
+
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment]` pokreće četiri scenarija na oba i
+ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
+gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
+(192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
+(L1 oko 0,45). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
+
+## 3. Dva puta: compute i fragment (D29)
+
+macOS podržava OpenGL samo do verzije 4.1, a compute shaderi traže 4.3. Zato se ista formula može pokrenuti na
+dva načina. Oba se izvršavaju na GPU-u, a program sam bira put prema verziji OpenGL-a:
+
+| Put | Traži | Kako radi | Gdje |
+| :--- | :--- | :--- | :--- |
+| `compute` | OpenGL 4.3 | compute shader upisuje ćelije sa `imageStore` | Windows, Linux |
+| `fragment` | OpenGL 4.1 | izlazna 3D tekstura je cilj crtanja: jedan trougao po z sloju, jedan piksel je jedna ćelija | macOS (radi i na ostalima) |
+
+- **Polje** je 3D tekstura (`src/FieldTexture.h`): brzina u, v, w je jedna `RGBA32F`, gustina i temperatura jedna
+  `RG32F`, ostalo `R32F`. Ima ghost sloj: texel (i, j, k) je ćelija (i, j, k) CPU solvera.
+- **Formula** se piše jednom, u `shaders/<naziv>.glsl`, kao funkcija `vec4 cellValue(ivec3 c)`.
+- **Omotač** (`wrap_compute.glsl` ili `wrap_fragment.glsl`) ispred nje stavlja `src/GridKernel.h`.
+- **Ghost sloj** upisuje isti prolaz: ghost ćelija je vrijednost najbliže unutrašnje ćelije, s predznakom zida
+  (`shaders/grid.glsl`). To daje isto što i `setBoundary` na CPU-u.
+- Izlaz ne smije biti i ulaz istog prolaza: koriste se dvije teksture koje se zamijene.
+
+Metal i CUDA se ne koriste ([`metal/README.md`](metal/README.md)).
 
 ## 4. Plan rada
 
 | Korak | Šta | Kriterij završetka | Status |
 | :--- | :--- | :--- | :--- |
-| **G0** | `smoke_gpu_check`: OpenGL kontekst bez prozora, probni compute shader, poređenje s CPU-om | kod 0 na računaru s OpenGL 4.3 | urađeno; na Macu kod 2, na Windowsu nije pokrenuto |
-| **G1** | kostur `GpuSolver`: 17 polja kao shader storage buffers, `reset`, `resize`, `density()` (kopija GPU → CPU) | gustina je nula poslije `reset`, mreža ispravna | urađeno; provjera je dio `smoke_gpu_check` |
-| **G2** | faze kao compute shaderi, redoslijedom iz MATH.md, odjeljak 2: izvor, sile (uzgon, vorticity, ventilatori), advekcija brzine, projekcija (Jacobi), advekcija gustoće i temperature, rubni uslovi, prepreke (`ObstacleGrid`); vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | nije počelo |
-| **G3** | `smoke_gpu_bench`: isti scenarij kao `smoke_bench --verify` (64³, 100 koraka); poređenje s CPU referencom i mjerenje ubrzanja S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | nije počelo |
-| **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`): RendererLib i isti `.cpp` fajlovi iz `Integration/src`, kompajlirani uz GPU-ov `smoke/SmokeSolver.h` koji poziva `GpuSolver` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | nije počelo |
+| **G0** | `smoke_gpu_check`: OpenGL kontekst bez prozora, probni shader na svakom dostupnom putu, poređenje s CPU-om | kod 0 na Macu i na Windowsu | na Macu prolazi; na Windowsu nije pokrenuto, pa put `compute` još nije potvrđen |
+| **G1** | kostur `GpuSolver`: polja kao 3D teksture (D29), `reset`, `resize`, `density()` | gustina je nula poslije `reset` | urađeno; provjera je dio `smoke_gpu_check` |
+| **G2** | sve faze kao `GridKernel` formule, redoslijedom iz MATH.md, odjeljak 2, s preprekama; vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | urađeno (put `fragment` provjeren, `compute` nije pokrenut) |
+| **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi; tolerancija i mjerenja po protokolu nisu urađeni |
+| **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`) sa scenama iz `Integration/` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | urađeno na Macu; na Windowsu nije pokrenuto |
 | **G5** | složenija GPU verzija, da se pokaže brzina GPU-a (odjeljak 5) | svaka izmjena posebno izmjerena | nije počelo |
 
 Napomene:
@@ -76,10 +114,6 @@ Napomene:
 - **G3.** CPU referenca se linka iz `Solver/` preko `add_subdirectory` u build folder GPU-a, s isključenim
   CPU programima i testovima. Fajlovi u `Solver/` ostaju isti. Mjeri se i ubrzanje samog koraka i
   ubrzanje s kopijom gustine GPU → CPU, jer je kopija stvarni trošak za vizualizaciju.
-- **G4.** Prvo treba provjeriti da li se `RendererLib` može izgraditi iz `GPU/` (zavisnosti iz
-  `Renderer/CMakeLists.txt` se ponove u GPU CMake-u). Ako gustina kasnije treba ostati na GPU-u bez
-  kopiranja (direktno u 3D teksturu), fajlovi iz `Integration/` koje treba mijenjati se **kopiraju u
-  `GPU/viz`** i mijenjaju tamo, nikad u `Integration/`.
 - Izmjene u `Integration/` za CPU automatski ulaze i u GPU vizualizaciju (G4). Ako neka izmjena sruši GPU
   build, popravlja se u `GPU/`.
 
@@ -89,10 +123,10 @@ GPU pokazuje brzinu tek kad ima dovoljno posla. Na 64³ (262 144 ćelija) cijena
 može pojesti dobitak. Gdje tačno GPU počne pobjeđivati CPU: `TODO(measure)` u G3. Plan za G5, svaka stavka kao
 posebna izmjena s mjerenjem:
 
-- **veće mreže:** 128³ i 256³. Memorija sa 17 polja tipa `float`: 128³ oko 143 MB, 256³ oko 1,1 GB
-  (računato, nije izmjereno);
+- **veće mreže:** 128³ i 256³. Memorija: sada 17 `float` vrijednosti i jedan bajt po ćeliji, 128³ oko 152 MB
+  i 256³ oko 1,2 GB (računato, nije izmjereno);
 - **optimizacije bez promjene metode:** veličina radne grupe, `shared` memorija (tiling) za Jacobi i
-  divergenciju, 3D teksture s hardverskom interpolacijom za advekciju, manje barijera, red-black Gauss-Seidel
+  divergenciju (samo put `compute`), hardverska interpolacija 3D tekstura za advekciju, manje barijera, red-black Gauss-Seidel
   (D20) na GPU-u;
 - **zahtjevnije metode** (mijenjaju rezultat, pa traže odluku tima, kao D15, D19 i D20): više Jacobi
   iteracija ili multigrid za tačniju projekciju, MacCormack ili BFECC advekcija, više izvora dima ili više
@@ -102,9 +136,9 @@ posebna izmjena s mjerenjem:
 
 1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
    veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
-2. **Na kojim računarima se mjeri.** Treba računar s OpenGL 4.3, a Mac (PC-1) ga nema. Otisak GPU-a dodati u
+2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
+   nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
-3. **Metal za macOS** (odjeljak 3): PROVJERITI.
 
 ## 7. Struktura foldera
 
@@ -112,8 +146,10 @@ posebna izmjena s mjerenjem:
 GPU/
   CMakeLists.txt            zaseban projekat (SmokeGpu), ne dodaje se u CPU build
   include/smokegpu/         javni interfejs: GpuSolver, GpuContext
-  src/                      GpuSolver, GpuContext (OpenGL kontekst bez prozora), ComputeProgram
-  shaders/                  compute shaderi (.comp), čitaju se u toku rada
+  src/                      GpuSolver, GpuContext, FieldTexture, GridKernel, StageTimer, GlStateGuard
+  shaders/                  formule i omotači (GLSL), čitaju se u toku rada
   apps/gpu_check/           smoke_gpu_check (G0)
-  metal/                    mjesto za moguću Metal verziju (PROVJERITI)
+  apps/gpu_compare/         smoke_gpu_compare (G3)
+  viz/                      smoke_gpu_viz (G4): zamjene za dva headera i main.cpp
+  metal/                    bilješka zašto se Metal ne koristi (D29)
 ```

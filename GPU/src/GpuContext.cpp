@@ -27,7 +27,7 @@ bool GpuContext::create(std::string& error) {
     }
     glfwStarted_ = true;
 
-    // 4.6..4.3 have compute shaders; 4.1 is the macOS maximum and is tried only to report what exists.
+    // 4.6..4.3 have compute shaders; 4.1 is the macOS maximum (fragment path, D29).
     struct Version { int major, minor; };
     const Version versions[] = {{4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}};
     for (const Version& v : versions) {
