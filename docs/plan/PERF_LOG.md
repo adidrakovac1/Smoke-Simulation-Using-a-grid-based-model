@@ -1181,3 +1181,73 @@ perf/run_rounds.sh OUT 5 pre=<stari>/smoke_bench.exe none=Solver/build/smoke_ben
 perf/summarize_rounds.sh OUT pre none
 perf/summarize_rounds.sh OUT none sphere blanket
 ```
+
+---
+
+## 10. Multigrid za pritisak na GPU-u, PC-1 (2026-12-23, G5 / D30)
+
+### GPU-001: V-ciklus umjesto Jacobi i red-black SOR: ZADRŽATI (kao izbor)
+
+- Datum / računar: 2026-12-23 / PC-1 (Apple M4, GPU istog čipa, OpenGL 4.1, put `fragment`)
+- Commit: radno stablo na 182fb50 (osnova: Jacobi i SOR iz iste gradnje i istog pokretanja)
+- Nivo i tehnika: GPU, druga metoda (mijenja rezultat, odluka D30)
+- Hipoteza: Jacobi i SOR sporo uklanjaju dugačke greške, pa multigrid do iste tačnosti treba manje vremena, i razlika
+  raste s mrežom.
+- Postupak: `smoke_gpu_pressure`. Poslije 60 koraka se jednačina pritiska zadnjeg koraka rješava ponovo od p = 0, svakom
+  metodom. Jedno zagrijavanje i 10 ponavljanja; vrijeme na CPU satu između dva `glFinish`.
+- Parametri: V(0,2), omega 1,15, 4 iteracije na najgrubljem nivou. Gradnja: Release, AppleClang 21.0.0.21000101.
+- Greška: rms ostatka (div − laplasijan p) po ćelijama zraka, prema rms ostatku za p = 0.
+
+| Mreža | Metoda | Greška | Medijan (ms) | Raspon (ms) |
+| :--- | :--- | ---: | ---: | ---: |
+| 64³ | SOR 1,5, 6 it. | 25% | 2.509 | 2.296 do 3.056 |
+| 64³ | SOR 1,5, 96 it. | 4,2% | 26.978 | 26.602 do 27.504 |
+| 64³ | Jacobi, 40 it. | 7,5% | 6.072 | 5.935 do 6.331 |
+| 64³ | Jacobi, 320 it. | 2,2% | 44.153 | 43.416 do 45.967 |
+| 64³ | multigrid, 1 ciklus | 9,3% | 5.888 | 5.688 do 6.500 |
+| 64³ | multigrid, 2 ciklusa | 0,7% | 10.707 | 10.524 do 11.140 |
+| 64³ | multigrid, 4 ciklusa | 0,014% | 20.465 | 20.028 do 21.033 |
+| 128³ | SOR 1,5, 6 it. | 68% | 9.522 | 8.833 do 11.002 |
+| 128³ | SOR 1,5, 96 it. | 20% | 156.265 | 153.230 do 163.023 |
+| 128³ | Jacobi, 40 it. | 21% | 19.877 | 18.482 do 24.533 |
+| 128³ | Jacobi, 320 it. | 9,8% | 239.389 | 234.322 do 258.870 |
+| 128³ | multigrid, 1 ciklus | 10% | 11.269 | 8.820 do 14.896 |
+| 128³ | multigrid, 2 ciklusa | 1,3% | 17.372 | 16.792 do 18.276 |
+| 128³ | multigrid, 4 ciklusa | 0,037% | 37.742 | 34.016 do 39.814 |
+| 192³ | SOR 1,5, 6 it. | 100% | 27.394 | 25.180 do 30.593 |
+| 192³ | SOR 1,5, 96 it. | 43% | 507.996 | 494.800 do 568.946 |
+| 192³ | Jacobi, 40 it. | 31% | 83.762 | 59.518 do 123.791 |
+| 192³ | Jacobi, 320 it. | 19% | 752.588 | 743.280 do 837.931 |
+| 192³ | multigrid, 1 ciklus | 12% | 21.189 | 15.335 do 28.552 |
+| 192³ | multigrid, 2 ciklusa | 1,8% | 46.919 | 43.554 do 56.260 |
+| 192³ | multigrid, 4 ciklusa | 0,056% | 93.964 | 86.022 do 102.092 |
+| kuća 192x40x152 | SOR 1,5, 6 it. | 29% | 6.673 | 6.220 do 6.995 |
+| kuća 192x40x152 | SOR 1,5, 96 it. | 8,6% | 132.321 | 123.210 do 200.532 |
+| kuća 192x40x152 | Jacobi, 40 it. | 9,3% | 30.378 | 18.552 do 55.626 |
+| kuća 192x40x152 | Jacobi, 320 it. | 2,1% | 258.311 | 247.897 do 314.614 |
+| kuća 192x40x152 | multigrid, 1 ciklus | 15% | 12.385 | 9.834 do 15.809 |
+| kuća 192x40x152 | multigrid, 2 ciklusa | 1,7% | 17.825 | 17.253 do 18.602 |
+| kuća 192x40x152 | multigrid, 4 ciklusa | 0,57% | 35.390 | 34.115 do 38.787 |
+
+**S pri istoj tačnosti.** Osnova je najbrži izmjereni red (Jacobi 10 do 320, SOR 1,5 i 1,8 sa 3 do 96 iteracija) čija
+greška nije veća od multigridove. Ako takvog nema, osnova je najtačniji red (svuda Jacobi 320), pa je S donja granica.
+
+| Mreža | 1 ciklus | 2 ciklusa |
+| :--- | ---: | ---: |
+| 64³ | 1,03 (Δ +3%, prema Jacobi 40) | > 4,12 (Δ > +76%, prema Jacobi 320) |
+| 128³ | 21,24 (Δ +95%, prema Jacobi 320) | > 13,78 (Δ > +93%, prema Jacobi 320) |
+| 192³ | > 35,52 (Δ > +97%, prema Jacobi 320) | > 16,04 (Δ > +94%, prema Jacobi 320) |
+| kuća 192x40x152 | 0,77 (Δ -29%, prema Jacobi 20) | > 14,49 (Δ > +93%, prema Jacobi 320) |
+
+- **Hipoteza stoji za visoku tačnost i velike mreže.** S 2 ciklusa multigrid je na svakoj mreži tačniji od
+  svakog izmjerenog reda za Jacobi i SOR, a najmanje 4 puta brži od najtačnijeg među njima.
+- **Ne stoji za nisku tačnost na manjim mrežama.** S 1 ciklusom na 64³ i u kući dobitak nije
+  dokazan: rasponi se preklapaju (presuda "šum"), a u kući je medijan i lošiji (S 0,77).
+- SOR sa 6 iteracija (postavka scene) je na svim mrežama kraći od 2 ciklusa. Ko ne treba tačniji pritisak, multigridom ne
+  dobija vrijeme.
+- U kući poslije trećeg ciklusa greška pada sporije nego bez prepreka. Uzrok nije ispitan.
+- **Nije izmjereno:** put `compute`, PC-2, poređenje s CPU-om (CPU nema multigrid), broj ciklusa potreban za vidljivo bolji dim.
+- U `perf/results.csv` (`PC1-20261223-GPU001-*`) kolona `jacobi_iters` je broj iteracija, odnosno V-ciklusa, a `steps` broj
+  ponavljanja.
+
+Ponoviti: `GPU/build/smoke_gpu_pressure --mreza 128` i `--scena kuca`.

@@ -3,9 +3,11 @@
 #include "FieldTexture.h"
 #include "GlStateGuard.h"
 #include "GridKernel.h"
+#include "Multigrid.h"
 #include "StageTimer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -90,6 +92,10 @@ struct GpuSolver::Impl {
     Kernels     kernels;
     StageTimer  timer;
     std::unique_ptr<Fields> f;
+
+    PressureSettings           pressureSettings;
+    std::unique_ptr<Multigrid> multigrid;               // created when it is used for the first time
+    bool                       multigridDirty = true;   // the grid or the obstacles changed since build()
 
     // Obstacles. Empty when there are none.
     std::vector<std::uint8_t> cells;
@@ -226,27 +232,51 @@ struct GpuSolver::Impl {
         runInto(k, field, second);
     }
 
-    void pressureSweep(int colour) {
+    void extendPressure() {
+        if (hasObstacles()) extendIntoSolids(kernels.extendPressure, f->pressure, f->pressure0, true);
+    }
+
+    void pressureSweep(int colour, float omega) {
         const GridKernel& k = kernels.pressure;
         k.use();
         k.setInput("pressure", 0, f->pressure);
         k.setInput("divergence", 1, f->divergence);
         k.set("colour", colour);
-        k.set("omega", params.sorOmega);
+        k.set("omega", omega);
         runInto(k, f->pressure, f->pressure0);
     }
 
-    void solvePressure() {
-        if (!params.warmStartPressure) f->pressure.fill(0.0f);
-        const bool redBlack = params.pressureSolver == PressureSolver::RedBlackGaussSeidel;
-        for (int it = 0; it < params.jacobiIterations; ++it) {
-            if (redBlack) {
-                pressureSweep(0);
-                pressureSweep(1);
-            } else {
-                pressureSweep(-1);
-            }
-            if (hasObstacles()) extendIntoSolids(kernels.extendPressure, f->pressure, f->pressure0, true);
+    void redBlackIterations(int count, float omega) {
+        for (int it = 0; it < count; ++it) {
+            pressureSweep(0, omega);
+            pressureSweep(1, omega);
+            extendPressure();
+        }
+    }
+
+    Multigrid& readyMultigrid() {
+        if (!multigrid) multigrid = std::make_unique<Multigrid>(path);
+        if (multigridDirty) multigrid->build(grid, f->cells);
+        multigridDirty = false;
+        return *multigrid;
+    }
+
+    void solvePressure(const SmokeParams& p, const PressureSettings& settings) {
+        if (!p.warmStartPressure) f->pressure.fill(0.0f);
+        if (settings.method == PressureMethod::Multigrid) {
+            Multigrid& mg = readyMultigrid();
+            for (int n = 0; n < settings.cycles; ++n)
+                mg.cycle(f->pressure, f->pressure0, f->divergence, f->cells, settings,
+                         [&] { extendPressure(); });
+            return;
+        }
+        if (p.pressureSolver == PressureSolver::RedBlackGaussSeidel) {
+            redBlackIterations(p.jacobiIterations, p.sorOmega);
+            return;
+        }
+        for (int it = 0; it < p.jacobiIterations; ++it) {
+            pressureSweep(-1, 1.0f);
+            extendPressure();
         }
     }
 
@@ -367,7 +397,8 @@ GpuSolver::~GpuSolver() = default;
 void GpuSolver::step(float dt) {
     Impl& s = *impl_;
     const GlStateGuard guard;
-    s.timer.beginStep(s.params.jacobiIterations);
+    const bool multigrid = s.pressureSettings.method == PressureMethod::Multigrid;
+    s.timer.beginStep(multigrid ? s.pressureSettings.cycles : s.params.jacobiIterations);
     const auto timed = [&](StageTimer::Part part, auto&& work) {
         s.timer.begin(part);
         work();
@@ -377,7 +408,7 @@ void GpuSolver::step(float dt) {
     timed(StageTimer::Forces, [&] { s.applyForces(dt); });
     timed(StageTimer::AdvectVelocity, [&] { s.advectVelocity(dt); });
     timed(StageTimer::Divergence, [&] { s.computeDivergence(); });
-    timed(StageTimer::Pressure, [&] { s.solvePressure(); });
+    timed(StageTimer::Pressure, [&] { s.solvePressure(s.params, s.pressureSettings); });
     timed(StageTimer::Gradient, [&] { s.subtractGradient(); });
     timed(StageTimer::AdvectScalars, [&] { s.advectScalars(dt); });
     s.timer.endStep();
@@ -410,6 +441,7 @@ void GpuSolver::resize(const GridSize& newSize) {
     fields->allocate(newSize);  // also sets them to zero
     s.f    = std::move(fields);
     s.grid = newSize;
+    s.multigridDirty = true;
     clearObstacles();  // they described the old grid
     s.timer.clear();
     s.steps        = 0;
@@ -423,6 +455,42 @@ SmokeParams&       GpuSolver::params() { return impl_->params; }
 const SmokeParams& GpuSolver::params() const { return impl_->params; }
 long long          GpuSolver::stepCount() const { return impl_->steps; }
 bool               GpuSolver::hasObstacles() const { return impl_->hasObstacles(); }
+PressureSettings&       GpuSolver::pressure() { return impl_->pressureSettings; }
+const PressureSettings& GpuSolver::pressure() const { return impl_->pressureSettings; }
+
+PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const PressureSettings& settings) {
+    Impl& s = *impl_;
+    const GlStateGuard guard;
+    Multigrid& mg = s.readyMultigrid();  // also for the residual of the other methods
+    std::vector<float> saved, r;
+    s.f->pressure.download(saved);
+
+    SmokeParams fromZero       = params;
+    fromZero.warmStartPressure = false;
+    PressureMeasurement m;
+    glFinish();
+    const auto start = std::chrono::steady_clock::now();
+    s.solvePressure(fromZero, settings);
+    glFinish();
+    m.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+    mg.residual(s.f->pressure, s.f->divergence, s.f->cells).download(r);
+    double    sum = 0.0;
+    long long air = 0;
+    for (int k = 1; k <= s.grid.nz; ++k)
+        for (int j = 1; j <= s.grid.ny; ++j)
+            for (int i = 1; i <= s.grid.nx; ++i) {
+                const std::size_t c = s.cellIndex(i, j, k);
+                if (s.hasObstacles() && isSolid(s.cells[c])) continue;
+                sum += double(r[c]) * r[c];
+                m.maxResidual = std::max(m.maxResidual, std::fabs(double(r[c])));
+                ++air;
+            }
+    m.rmsResidual = air ? std::sqrt(sum / double(air)) : 0.0;
+    s.f->pressure.upload(saved);
+    return m;
+}
+
 const StepTimings& GpuSolver::lastTimings() const { return impl_->timer.latest(); }
 
 bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
@@ -450,6 +518,7 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
 
     const GlStateGuard guard;
     s.f->cells.uploadBytes(next);
+    s.multigridDirty = true;
     if (s.hasObstacles() && (s.moves || moves)) s.fillUncovered(s.cells, next, s.bodyVelocity);
     s.cells = std::move(next);
     s.moves = moves;
@@ -468,6 +537,7 @@ void GpuSolver::clearObstacles() {
     Impl& s = *impl_;
     if (!s.hasObstacles()) return;
     s.cells.clear();
+    s.multigridDirty = true;
     s.moves = false;
     s.porousDrag = s.porousDensityFilter = s.outflowRate = 0.0f;
     s.f->cells.uploadBytes(std::vector<std::uint8_t>(static_cast<std::size_t>(s.f->cells.cells()), 0));

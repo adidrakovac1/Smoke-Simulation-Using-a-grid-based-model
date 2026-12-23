@@ -3,16 +3,21 @@
 //
 // Keys: 1 = house, 2 = smoke scene; the rest is as in the CPU version (Integration/README.md).
 //
+// The window "GPU pritisak" chooses the pressure solver (multigrid, D30, or the one from the scene's own panel).
+//
 // Unattended check, as in the Renderer's TestApp:
 //   SMOKE_SCENE_SHOT_FILE=out.png [SMOKE_SCENE_SHOT_INDEX=0|1] [SMOKE_SCENE_SHOT_FRAMES=90]
+//   [SMOKE_GPU_PRESSURE=scena]  (start with the solver of the scene instead of multigrid)
 // draws that many frames, saves a picture of the window, prints the mean frame time and exits.
 
 #include "app/Application.h"
+#include "smoke/SmokeSolver.h"
 #include "smokeviz/HouseScene.h"
 #include "smokeviz/Screenshot.h"
 #include "smokeviz/SmokeScene.h"
 
 #include <glad/glad.h>
+#include <imgui.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -25,6 +30,33 @@
 #include <vector>
 
 namespace {
+
+void drawPressurePanel() {
+    smoke::gpu::PressureSettings& s = smoke::gpuPressureSettings();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - 100.0f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 1.0f));
+    ImGui::Begin("GPU pritisak", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    int method = s.method == smoke::gpu::PressureMethod::Multigrid ? 1 : 0;
+    ImGui::RadioButton("Multigrid", &method, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("Iz panela scene (Jacobi / red-black)", &method, 0);
+    s.method = method == 1 ? smoke::gpu::PressureMethod::Multigrid : smoke::gpu::PressureMethod::FromParams;
+    if (method == 1) {
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderInt("V-ciklusa po koraku", &s.cycles, 1, 6);
+    }
+    ImGui::End();
+}
+
+/// A scene of Integration/ with one more window.
+template <class SceneType>
+class WithPressurePanel : public SceneType {
+public:
+    void OnImGuiRender() override {
+        SceneType::OnImGuiRender();
+        drawPressurePanel();
+    }
+};
 
 int run() {
     namespace fs = std::filesystem;
@@ -44,12 +76,14 @@ int run() {
         spdlog::error("[smoke_gpu_viz] Application::Initialize() failed");
         return 1;
     }
-    smokeviz::HouseScene house;
-    smokeviz::SmokeScene smoke;
+    if (const char* pressure = std::getenv("SMOKE_GPU_PRESSURE"); pressure && std::string(pressure) == "scena")
+        smoke::gpuPressureSettings().method = smoke::gpu::PressureMethod::FromParams;
+    WithPressurePanel<smokeviz::HouseScene> house;
+    WithPressurePanel<smokeviz::SmokeScene> box;
     std::vector<Scene*>  scenes;
     if (house.Setup()) scenes.push_back(&house);
     else spdlog::error("[smoke_gpu_viz] HouseScene::Setup() failed");
-    if (smoke.Setup()) scenes.push_back(&smoke);
+    if (box.Setup()) scenes.push_back(&box);
     else spdlog::error("[smoke_gpu_viz] SmokeScene::Setup() failed");
     if (scenes.empty()) return 1;
 

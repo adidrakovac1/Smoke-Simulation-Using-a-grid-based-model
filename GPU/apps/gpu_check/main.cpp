@@ -4,7 +4,8 @@
 //   2. for EVERY path the context supports (compute: OpenGL 4.3+, fragment: 4.1+, decision D29):
 //      a) runs a small kernel (check_neighbours.glsl) and compares every cell with the CPU result;
 //      b) checks that filling a field reaches every cell of every layer;
-//      c) runs a GpuSolver on a 64^3 grid: density zero at the start, smoke after a step, zero after reset.
+//      c) runs a GpuSolver on a 64^3 grid: density zero at the start, smoke after a step, zero after reset;
+//      d) solves the pressure with multigrid (D30) and checks that the error really falls.
 //
 // Exit codes: 0 = OK, 1 = an error or a wrong result, 2 = no OpenGL 4.1+ context could be created.
 
@@ -122,6 +123,24 @@ bool checkSolver(GpuPath path) {
     return before == 0.0 && after > 0.0 && cleared == 0.0;
 }
 
+// 8 V-cycles from p = 0. Measured on PC-1 for a box without obstacles: the error falls about 6 to 13 times per cycle
+// until float precision stops it, about 1e-6 of the start. The limit leaves a wide margin.
+bool checkMultigrid(GpuPath path) {
+    constexpr double kLimit = 1e-4;
+    smoke::SmokeParams params;
+    GpuSolver solver(smoke::GridSize{40, 24, 33}, params, path);  // also an odd size
+    for (int s = 0; s < 20; ++s) solver.step();
+    PressureSettings multigrid;
+    multigrid.method = PressureMethod::Multigrid;
+    multigrid.cycles = 8;
+    params.jacobiIterations = 0;
+    const double start = solver.measurePressure(params, PressureSettings{}).rmsResidual;
+    const double end   = solver.measurePressure(params, multigrid).rmsResidual;
+    std::printf("  multigrid 40x24x33: ostatak %.3g -> %.3g poslije 8 V-ciklusa (granica %.0e pocetnog)\n", start, end,
+                kLimit);
+    return start > 0.0 && end < kLimit * start;
+}
+
 } // namespace
 
 int main() {
@@ -146,6 +165,7 @@ int main() {
             ok = checkKernel(path) && ok;
             ok = checkFill() && ok;
             ok = checkSolver(path) && ok;
+            ok = checkMultigrid(path) && ok;
             const GLenum glError = glGetError();
             if (glError != GL_NO_ERROR) {
                 std::printf("  GRESKA: OpenGL greska 0x%x\n", glError);

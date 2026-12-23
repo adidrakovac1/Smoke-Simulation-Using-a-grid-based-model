@@ -79,6 +79,7 @@ add_library(smoke_gpu STATIC
   src/GpuContext.cpp
   src/FieldTexture.cpp
   src/GridKernel.cpp
+  src/Multigrid.cpp
   src/GpuSolver.cpp
 )
 target_include_directories(smoke_gpu PUBLIC include PRIVATE src)
@@ -115,6 +116,20 @@ if(SMOKE_GPU_BUILD_COMPARE)
   if(MINGW)
     target_link_options(smoke_gpu_compare PRIVATE -static)
   endif()
+endif()
+
+# --- G5: smoke_gpu_pressure ---------------------------------------------------------------------------------
+# Error against time of the pressure solvers on the GPU (D30). The mesh readers are only for the house scenario.
+add_executable(smoke_gpu_pressure
+  apps/gpu_pressure/main.cpp
+  ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
+  ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
+)
+target_link_libraries(smoke_gpu_pressure PRIVATE smoke_gpu)
+target_compile_definitions(smoke_gpu_pressure PRIVATE SMOKE_HOUSE_DIR="${SMOKE_REPO_ROOT}/Integration/assets/house")
+smoke_gpu_set_warnings(smoke_gpu_pressure)
+if(MINGW)
+  target_link_options(smoke_gpu_pressure PRIVATE -static)
 endif()
 
 # --- G4: smoke_gpu_viz --------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/StepTimings.h"
 #include "smokegpu/GpuPath.h"
+#include "smokegpu/PressureSettings.h"
 
 #include <memory>
 
@@ -53,6 +54,13 @@ public:
     SmokeParams&       params();
     const SmokeParams& params() const;
     long long          stepCount() const;
+
+    /// Which pressure solver the GPU uses (D30). May be changed between any two steps.
+    PressureSettings&       pressure();
+    const PressureSettings& pressure() const;
+    /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
+    /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
+    PressureMeasurement measurePressure(const SmokeParams& params, const PressureSettings& settings);
 
     /// Same meaning as in SmokeSolver. The cell types are prepared on the CPU and copied to the GPU here, once
     /// per change; the step itself then handles the obstacles on the GPU.
