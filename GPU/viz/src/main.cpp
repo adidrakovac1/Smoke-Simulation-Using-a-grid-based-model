@@ -1,14 +1,18 @@
 // smoke_gpu_viz (G4, GPU/README.md): the house scene (D22) and the smoke scene of the CPU visualization, with the
-// smoke computed on the GPU. The scenes are the files of Integration/, unchanged.
+// smoke computed on the GPU. Those scenes are the files of Integration/, unchanged. The third, a fire in a two-storey
+// building (D31, BuildingScene), exists only here; the program starts with it.
 //
-// Keys: 1 = house, 2 = smoke scene; the rest is as in the CPU version (Integration/README.md).
+// Keys: 1 = house, 2 = smoke scene, 3 = building; the rest is as in the CPU version (Integration/README.md).
 //
 // The window "GPU pritisak" chooses the pressure solver (multigrid, D30, or the one from the scene's own panel).
 //
 // Unattended check, as in the Renderer's TestApp:
-//   SMOKE_SCENE_SHOT_FILE=out.png [SMOKE_SCENE_SHOT_INDEX=0|1] [SMOKE_SCENE_SHOT_FRAMES=90]
-//   [SMOKE_GPU_PRESSURE=scena]  (start with the solver of the scene instead of multigrid)
+//   SMOKE_SCENE_SHOT_FILE=out.png [SMOKE_SCENE_SHOT_INDEX=0|1|2] [SMOKE_SCENE_SHOT_FRAMES=90]
+//   [SMOKE_GPU_PRESSURE=scena|multigrid]  (the same start for every scene)
+//   [SMOKE_GPU_CYCLES=2]                  (V-cycles per step)
 // draws that many frames, saves a picture of the window, prints the mean frame time and exits.
+
+#include "BuildingScene.h"
 
 #include "app/Application.h"
 #include "smoke/SmokeSolver.h"
@@ -31,8 +35,7 @@
 
 namespace {
 
-void drawPressurePanel() {
-    smoke::gpu::PressureSettings& s = smoke::gpuPressureSettings();
+void drawPressurePanel(smoke::gpu::PressureSettings& s) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - 100.0f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 1.0f));
     ImGui::Begin("GPU pritisak", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
@@ -48,14 +51,24 @@ void drawPressurePanel() {
     ImGui::End();
 }
 
-/// A scene of Integration/ with one more window.
+/// A scene with one more window. Every scene keeps its own choice of the pressure solver: the solvers read the shared
+/// gpuPressureSettings(), so the choice of the scene that is running is put there before its step.
 template <class SceneType>
 class WithPressurePanel : public SceneType {
 public:
-    void OnImGuiRender() override {
-        SceneType::OnImGuiRender();
-        drawPressurePanel();
+    explicit WithPressurePanel(const smoke::gpu::PressureSettings& start) : pressure_(start) {}
+    void OnUpdate(float deltaTime, IInputProvider& input) override {
+        smoke::gpuPressureSettings() = pressure_;
+        SceneType::OnUpdate(deltaTime, input);
     }
+    void OnImGuiRender() override {
+        smoke::gpuPressureSettings() = pressure_;
+        SceneType::OnImGuiRender();
+        drawPressurePanel(pressure_);
+    }
+
+private:
+    smoke::gpu::PressureSettings pressure_;
 };
 
 int run() {
@@ -76,19 +89,29 @@ int run() {
         spdlog::error("[smoke_gpu_viz] Application::Initialize() failed");
         return 1;
     }
-    if (const char* pressure = std::getenv("SMOKE_GPU_PRESSURE"); pressure && std::string(pressure) == "scena")
-        smoke::gpuPressureSettings().method = smoke::gpu::PressureMethod::FromParams;
-    WithPressurePanel<smokeviz::HouseScene> house;
-    WithPressurePanel<smokeviz::SmokeScene> box;
+    // House and box: the solver of the CPU version (red-black SOR), multigrid brings nothing visible there. Building:
+    // multigrid with one cycle, because SOR loses most of the smoke at the walls (GPU/README.md, section 7).
+    using smoke::gpu::PressureMethod;
+    smoke::gpu::PressureSettings asOnCpu, multigrid;
+    multigrid.method = PressureMethod::Multigrid;
+    multigrid.cycles = 1;
+    if (const char* pressure = std::getenv("SMOKE_GPU_PRESSURE"))
+        asOnCpu.method = multigrid.method = std::string(pressure) == "scena" ? PressureMethod::FromParams : PressureMethod::Multigrid;
+    if (const char* cycles = std::getenv("SMOKE_GPU_CYCLES")) asOnCpu.cycles = multigrid.cycles = std::max(1, std::atoi(cycles));
+    WithPressurePanel<smokeviz::HouseScene> house(asOnCpu);
+    WithPressurePanel<smokeviz::SmokeScene> box(asOnCpu);
     std::vector<Scene*>  scenes;
     if (house.Setup()) scenes.push_back(&house);
     else spdlog::error("[smoke_gpu_viz] HouseScene::Setup() failed");
     if (box.Setup()) scenes.push_back(&box);
     else spdlog::error("[smoke_gpu_viz] SmokeScene::Setup() failed");
+    WithPressurePanel<BuildingScene> building(multigrid);
+    if (building.Setup()) scenes.push_back(&building);
+    else spdlog::error("[smoke_gpu_viz] BuildingScene::Setup() failed");
     if (scenes.empty()) return 1;
 
     if (shotFile.empty()) {
-        app.Run(scenes, 0);
+        app.Run(scenes, static_cast<int>(scenes.size()) - 1);
         return 0;
     }
     const char*       indexText  = std::getenv("SMOKE_SCENE_SHOT_INDEX");

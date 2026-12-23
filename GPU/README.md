@@ -1,6 +1,6 @@
 # GPU implementacija (idući dio projekta)
 
-Ovaj folder sadrži **GPU implementaciju** iste simulacije dima (odluke D27 do D30,
+Ovaj folder sadrži **GPU implementaciju** iste simulacije dima (odluke D27 do D31,
 [`docs/plan/PLAN.md`](../docs/plan/PLAN.md)). Tehnologija je **OpenGL**:
 compute shaderi na Windowsu i Linuxu (4.3+), fragment shaderi na macOS-u (4.1), s istim formulama (odjeljak 3).
 
@@ -65,7 +65,7 @@ cmake --build GPU/build-viz --parallel
 ```
 
 Na Windowsu se dodaje `-G "MinGW Makefiles"`, a program je `GPU\build-viz\smoke_gpu_viz.exe`. Tipka `1` je kuća, `2`
-scena dima; upravljanje je isto kao u CPU verziji. Scene su fajlovi iz `Integration/`, nepromijenjeni: kompajliraju se
+scena dima, `3` zgrada (odjeljak 7); upravljanje je isto kao u CPU verziji. Scene su fajlovi iz `Integration/`, nepromijenjeni: kompajliraju se
 uz `viz/include/smoke/SmokeSolver.h`, klasu istog imena koja posao šalje u `GpuSolver`. Zato u logu scene i dalje piše
 `CpuParallel, 0 threads`; red `this solver runs on the GPU` kaže šta stvarno radi. Gustina se crta direktno iz teksture
 na GPU-u. Izuzetak je panel prozora kuće (D25), koji računa srednju gustinu na CPU-u, pa scena kuće svaki korak
@@ -108,7 +108,7 @@ Metal i CUDA se ne koriste ([`metal/README.md`](metal/README.md)).
 | **G2** | sve faze kao `GridKernel` formule, redoslijedom iz MATH.md, odjeljak 2, s preprekama; vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | urađeno (put `fragment` provjeren, `compute` nije pokrenut) |
 | **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi; tolerancija i mjerenja po protokolu nisu urađeni |
 | **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`) sa scenama iz `Integration/` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | urađeno na Macu; na Windowsu nije pokrenuto |
-| **G5** | složenija GPU verzija, da se pokaže brzina GPU-a (odjeljak 5) | svaka izmjena posebno izmjerena | multigrid urađen (D30, odjeljak 6); konjugirani gradijent je sljedeći |
+| **G5** | složenija GPU verzija, da se pokaže brzina GPU-a (odjeljak 5) | svaka izmjena posebno izmjerena | multigrid urađen (D30, odjeljak 6), zgrada na dva sprata (D31, odjeljak 7) |
 
 Napomene:
 
@@ -130,7 +130,7 @@ posebna izmjena s mjerenjem:
   divergenciju (samo put `compute`), hardverska interpolacija 3D tekstura za advekciju, manje barijera, red-black Gauss-Seidel
   (D20) na GPU-u;
 - **zahtjevnije metode** (mijenjaju rezultat, pa traže odluku tima, kao D15, D19 i D20): multigrid za
-  tačniju projekciju (**urađeno**, D30, odjeljak 6), konjugirani gradijent (sljedeće), MacCormack ili BFECC advekcija, više izvora dima ili više
+  tačniju projekciju (**urađeno**, D30, odjeljak 6), konjugirani gradijent (za sada nije potreban, odjeljak 7), MacCormack ili BFECC advekcija, više izvora dima ili više
   kutija odjednom.
 
 ## 6. Multigrid za pritisak (D30)
@@ -147,57 +147,98 @@ shaderima), oba u [`docs/GPU_literatura/`](../docs/GPU_literatura/README.md).
 
 | Korak | Šta radi | Shader |
 | :--- | :--- | :--- |
-| 1. ostatak | koliko jednačina još nije zadovoljena: r = div − laplasijan(p) | `mg_residual_fine`, `mg_residual` |
+| 1. ostatak | koliko jednačina još nije zadovoljena: r = div − laplasijan(p) | `mg_residual` |
 | 2. restrikcija | 8 finih ćelija postaje jedna gruba; desna strana je srednji ostatak puta 4, jer je h duplo veće | `mg_restrict` |
 | 3. grubi nivo | isto to, rekurzivno, dok nijedna osa nema više od 4 ćelije | `mg_smooth`, `mg_balance` |
 | 4. korekcija | rješenje grubog nivoa se interpolira i doda na p | `mg_correct` |
-| 5. zaglađivanje | red-black iteracije uklone kratke greške nastale interpolacijom | `mg_smooth_fine`, `mg_smooth` |
+| 5. zaglađivanje | red-black iteracije uklone kratke greške nastale interpolacijom | `mg_smooth` |
 
-Najfiniji nivo rješava istu jednačinu kao Jacobi i SOR, s istim pravilom za prepreke.
+**Prepreke.** Svi nivoi koriste istu jednačinu: kroz zatvorenu stranu ćelije nema protoka. Jacobi i SOR umjesto toga u
+ćeliju zida upisuju srednji pritisak njenih otvorenih susjeda (`extend_into_solids`). Kod zida od bar dvije ćelije to je
+isto osim na ivicama, a kroz prepreku od jedne ćelije taj pritisak curi na drugu stranu.
 
 **Zidovi na grubim nivoima.** Gruba ćelija može biti pola zid, pola zrak. [Glimberg09] je tada cijelu proglasi zidom.
 Mi za svaku stranu ćelije čuvamo koliki je dio otvoren, od 0 do 1 (`mg_faces`, `mg_coarsen_faces`): zid ostaje
 zatvoren na svakom nivou, a vrata i prozori ostaju djelimično otvoreni. Ta razlika je naš izbor, nije iz rada.
 
-**Šta je mjerenje pokazalo usput.** Prva verzija je na najfinijem nivou koristila `pressure.glsl`. U kući je greška stala
-na 31% početne. Taj shader (kao i CPU red-black) mijenja i ćelije unutar zida, pa crni prolaz uz zid čita pogrešnu
-vrijednost. `mg_smooth_fine.glsl` ih ne dira i greška dalje pada. Isti zastoj ima SOR u kući (oko 9% početne greške).
+**Greška koju je otkrila zgrada (D31).** Prva verzija je na najfinijem nivou imala staro pravilo za prepreke, a na grubim
+novo. Kroz ploču stola (jedna ćelija) su se nivoi razilazili, ispravka je preskakala cilj i brzina je eksplodirala
+poslije desetak koraka. Zato sada svi nivoi imaju istu jednačinu.
 
 **Postavke** (`include/smokegpu/PressureSettings.h`) su izabrane mjerenjem na 64³, 128³ i kući: 2 ciklusa, V(0,2),
 omega 1,15, 4 iteracije na najgrubljem nivou.
 
 **Rezultat** (PC-1, put `fragment`, isti ulaz, start od p = 0; greška je rms ostatka prema početnom; detalji i ograde
-u [PERF_LOG.md](../docs/plan/PERF_LOG.md), odjeljak 10):
+u [PERF_LOG.md](../docs/plan/PERF_LOG.md), odjeljak 11):
 
 | Mreža | SOR 1,5, 6 iteracija | Jacobi, 40 | Jacobi, 320 | multigrid, 1 ciklus | multigrid, 2 ciklusa |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| 64³ | 25%, 2,5 ms | 7,5%, 6,1 ms | 2,2%, 44,2 ms | 9,3%, 5,9 ms | 0,7%, 10,7 ms |
-| 128³ | 68%, 9,5 ms | 21%, 19,9 ms | 9,8%, 239,4 ms | 10%, 11,3 ms | 1,3%, 17,4 ms |
-| 192³ | 100%, 27,4 ms | 31%, 83,8 ms | 19%, 752,6 ms | 12%, 21,2 ms | 1,8%, 46,9 ms |
-| kuća 192x40x152 | 29%, 6,7 ms | 9,3%, 30,4 ms | 2,1%, 258,3 ms | 15%, 12,4 ms | 1,7%, 17,8 ms |
+| 64³ | 25%, 2,9 ms | 7,5%, 6,5 ms | 2,2%, 50,5 ms | 9,3%, 6,0 ms | 0,69%, 10,9 ms |
+| 128³ | 68%, 8,3 ms | 21%, 25,9 ms | 9,8%, 239,3 ms | 10%, 12,3 ms | 1,3%, 22,6 ms |
+| 192³ | 100%, 33,2 ms | 31%, 83,5 ms | 19%, 759,0 ms | 12%, 28,4 ms | 1,9%, 63,5 ms |
+| kuća 192x40x152 | 29%, 6,5 ms | 9,3%, 28,4 ms | 2,1%, 252,5 ms | 14%, 12,1 ms | 1,5%, 18,0 ms |
+| zgrada 240x64x192 | 16%, 14,8 ms | 12%, 125,1 ms | 12%, 1048,9 ms | 18%, 18,0 ms | 1,9%, 30,4 ms |
 
 - Bez prepreka u prva četiri ciklusa greška po ciklusu padne oko 6 do 13 puta, približno jednako na 64³, 128³ i 192³. To je
   glavno svojstvo multigrida.
-- U kući prva dva ciklusa rade dobro, a poslije trećeg greška pada sporije (oko 1,2 do 1,4 puta po ciklusu).
-- **Scena kuće nije brža.** SOR sa 6 iteracija je kraći od 2 V-ciklusa, samo manje tačan. Okvir s multigridom traje
-  oko 48 ms, sa SOR-om oko 39 ms (po dva pokretanja od 300 okvira, nije po protokolu). Divergencija poslije
-  projekcije je ista (rms oko 0,58 u oba slučaja, 1500 koraka), jer je na kolociranoj mreži ograničava sama mreža
-  (MATH.md, odjeljak 5). Dobitak je tačan pritisak za malo vremena na velikim mrežama, a ne više FPS u kući.
+- U kući i zgradi prva dva ciklusa rade dobro, a poslije trećeg greška pada sporo. Uzrok nije ispitan.
+- **Kuća:** s multigridom nije brža, a razliku u dimu nismo vidjeli. Tu ostaje SOR.
+- **Zgrada:** razlika je velika, ali zbog zidova, a ne broja iteracija (odjeljak 7).
 
-**Pokretanje.** `smoke_gpu_pressure [--scena kutija|kuca] [--mreza N] [--ponavljanja N]` ispisuje grešku i vrijeme
-za sve metode. U `smoke_gpu_viz` se metoda bira u prozoru "GPU pritisak"; multigrid je zadan, a
-`SMOKE_GPU_PRESSURE=scena` kreće s metodom iz panela scene. U `GpuSolver` je zadana metoda iz `SmokeParams`, da
+**Pokretanje.** `smoke_gpu_pressure [--scena kutija|kuca|zgrada] [--mreza N] [--ponavljanja N]` ispisuje grešku i vrijeme
+za sve metode. U `smoke_gpu_viz` se metoda bira u prozoru "GPU pritisak", posebno za svaku scenu: kuća i
+kutija kreću sa SOR-om, zgrada s multigridom i jednim ciklusom. U `GpuSolver` je zadana metoda iz `SmokeParams`, da
 poređenje s CPU-om ostane isto. CPU nema multigrid, pa se on provjerava preko ostatka (`smoke_gpu_check`).
 
-## 7. Otvorena pitanja (odlučuje tim)
+## 7. Zgrada na dva sprata (D31)
+
+Scena samo za GPU verziju: požar u kuhinji u prizemlju. `smoke_gpu_viz` kreće s njom (tipka `3`).
+
+- **Prostor:** na svakom spratu hodnik, tri sobe na jugu i dvije na sjeveru, između njih stepenište. Dim na sprat može
+  samo kroz otvor iznad stepenica.
+- **Mreža:** 240x64x192 (2,95 miliona ćelija, 0,1 m), 2,5 puta više od kuće. U panelu postoji i 360x96x288 (nije mjereno).
+- **Šta se mijenja u toku rada:** klizna protivpožarna vrata (pomična prepreka), prozori po spratu, tri izvora, dva
+  ventilatora, prozirni zidovi, četiri pogleda.
+- **Kod:** `scenes/Building.h` je jedan opis u metrima, bez OpenGL-a. Iz njega nastaju i slika (`viz/src/BuildingScene.cpp`)
+  i prepreke, pa ista scena radi i na CPU-u: `smoke_gpu_compare --scena zgrada`.
+- Vrata su do plafona, kao u kući (D23). S nadvratnikom na 2,2 m dim nije izašao iz sobe.
+
+**GPU prema CPU-u** (PC-1, 60 koraka, SOR sa 6 iteracija; CPU s **jednom niti**, jer AppleClang ovdje nema OpenMP; jedno
+pokretanje, nije po protokolu): medijan koraka 275,4 ms na CPU-u i 29,4 ms na GPU-u, S = 9,36. Prema CPU-u sa svim nitima
+nije mjereno.
+
+**SOR uz zidove gubi dim.** Ukupna količina dima (zbir gustine) poslije 300 koraka, ista scena:
+
+| Metoda | Dim |
+| :--- | ---: |
+| SOR, 6 iteracija | 27 130 |
+| SOR, 48 iteracija | 27 086 |
+| Jacobi, 80 iteracija | 102 402 |
+| multigrid, 1 ciklus | 107 945 |
+| multigrid, 6 ciklusa | 107 380 |
+| SOR, 6 iteracija, proba: preskače ćelije zida | 96 522 |
+
+Više iteracija ne pomaže. Red-black prolaz računa i ćelije unutar zida, pa crne ćelije uz zid čitaju pogrešan pritisak. Kad
+se te ćelije preskoče (privremena proba, nije u kodu), gubitak skoro nestane. **Isto radi i CPU verzija**: poslije 100 koraka
+16 439 sa SOR-om i 32 376 s Jacobijem. CPU kod nije mijenjan; šta s tim, odlučuje tim (odjeljak 8).
+
+S jednim, dva i šest ciklusa dim se širi skoro isto (900. korak, na spratu: 7 233, 6 419, 6 131; sa SOR-om 0). Zato zgrada koristi jedan
+ciklus. Slika tada traje oko 62 ms, a sa SOR-om oko 64 ms (po jedno pokretanje).
+
+**Konjugirani gradijent (MGPCG) za ovu scenu nije potreban:** popravio bi grešku poslije trećeg ciklusa, a dim se već između prvog i
+šestog jedva mijenja.
+
+## 8. Otvorena pitanja (odlučuje tim)
 
 1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
    veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
 2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
    nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
+3. **Red-black SOR i zidovi** (odjeljak 7): da li popraviti samo GPU ili i CPU. Popravka mijenja rezultat CPU verzije s
+   preprekama, a ako se mijenja samo GPU, dvije verzije se više ne mogu direktno porediti u scenama s preprekama.
 
-## 8. Struktura foldera
+## 9. Struktura foldera
 
 ```
 GPU/
@@ -208,6 +249,7 @@ GPU/
   apps/gpu_check/           smoke_gpu_check (G0)
   apps/gpu_compare/         smoke_gpu_compare (G3)
   apps/gpu_pressure/        smoke_gpu_pressure (G5): greška prema vremenu za rješavače pritiska
+  scenes/                   Building: opis zgrade (D31), za sliku i za mjerenja
   viz/                      smoke_gpu_viz (G4): zamjene za dva headera i main.cpp
   metal/                    bilješka zašto se Metal ne koristi (D29)
 ```

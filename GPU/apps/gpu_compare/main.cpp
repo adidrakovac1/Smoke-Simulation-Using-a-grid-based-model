@@ -1,11 +1,13 @@
 // smoke_gpu_compare (G3, GPU/README.md): runs the same scenario on the CPU reference (Solver/) and on the GPU and
 // prints how far apart the results are, and how long a step takes on each.
 //
-//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment]
+//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada]
 //
+// --scena zgrada runs only the building (D31) on its own grid; its fire door starts to close after a third of the steps.
 // Every scenario switches on other parts of the step, so a difference points to the stage that causes it.
 // Exit codes: 0 = finished and every value is finite, 1 = error or NaN/Inf, 2 = no OpenGL 4.1+.
 
+#include "Building.h"
 #include "smokegpu/GpuContext.h"
 #include "smokegpu/GpuSolver.h"
 
@@ -174,15 +176,36 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
     return a.nonFiniteCells == 0 && b.nonFiniteCells == 0;
 }
 
+Scenario buildingScenario(int steps) {
+    namespace building = smoke::scenes;
+    const smoke::GridSize grid = building::buildingGrid(0.1f);
+    Scenario s{"zgrada (pozar, vrata se zatvaraju)", {}, {}};
+    building::buildingParams({}, grid, s.params);
+    s.obstacles = [grid, steps, dt = s.params.dt, state = building::BuildingState{}, moving = false](
+                      int step, smoke::ObstacleGrid& g) mutable {
+        if (step == steps / 3) state.doorGoal = 0.0f;
+        const float velocity = building::moveBuildingDoor(state, dt);
+        const bool  changed  = step == 0 || velocity != 0.0f || moving;  // once more after it has stopped
+        moving = velocity != 0.0f;
+        if (!changed) return false;
+        building::buildingObstacles(state, grid, g);
+        building::addBuildingDoor(state, velocity, g);
+        return true;
+    };
+    return s;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     int         steps = 100, n = 64;
+    bool        building = false;
     std::string wantedPath;
     for (int a = 1; a + 1 < argc; a += 2) {
         if (std::strcmp(argv[a], "--koraci") == 0) steps = std::max(1, std::atoi(argv[a + 1]));
         else if (std::strcmp(argv[a], "--mreza") == 0) n = std::max(8, std::atoi(argv[a + 1]));
         else if (std::strcmp(argv[a], "--put") == 0) wantedPath = argv[a + 1];
+        else if (std::strcmp(argv[a], "--scena") == 0) building = std::strcmp(argv[a + 1], "zgrada") == 0;
     }
     smoke::gpu::GpuContext context;
     std::string            error;
@@ -196,6 +219,7 @@ int main(int argc, char** argv) {
     std::printf("%s | OpenGL %s | put %s\n", context.info().renderer.c_str(), context.info().version.c_str(),
                 smoke::gpu::pathName(path));
     try {
+        if (building) return run(buildingScenario(steps), smoke::scenes::buildingGrid(0.1f), steps, path) ? 0 : 1;
         bool ok = true;
         for (const Scenario& s : scenarios()) ok = run(s, smoke::GridSize{n, n, n}, steps, path) && ok;
         return ok ? 0 : 1;

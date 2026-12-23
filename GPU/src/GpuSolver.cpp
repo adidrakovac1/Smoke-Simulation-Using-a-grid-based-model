@@ -265,9 +265,8 @@ struct GpuSolver::Impl {
         if (!p.warmStartPressure) f->pressure.fill(0.0f);
         if (settings.method == PressureMethod::Multigrid) {
             Multigrid& mg = readyMultigrid();
-            for (int n = 0; n < settings.cycles; ++n)
-                mg.cycle(f->pressure, f->pressure0, f->divergence, f->cells, settings,
-                         [&] { extendPressure(); });
+            for (int n = 0; n < settings.cycles; ++n) mg.cycle(f->pressure, f->pressure0, f->divergence, settings);
+            extendPressure();  // the gradient reads the solid cells too
             return;
         }
         if (p.pressureSolver == PressureSolver::RedBlackGaussSeidel) {
@@ -474,7 +473,8 @@ PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const 
     glFinish();
     m.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
-    mg.residual(s.f->pressure, s.f->divergence, s.f->cells).download(r);
+    const bool own = settings.method == PressureMethod::Multigrid;
+    mg.residual(s.f->pressure, s.f->divergence, s.f->cells, own).download(r);
     double    sum = 0.0;
     long long air = 0;
     for (int k = 1; k <= s.grid.nz; ++k)

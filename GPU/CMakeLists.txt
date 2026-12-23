@@ -110,7 +110,8 @@ if(SMOKE_GPU_BUILD_COMPARE)
     endforeach()
     add_subdirectory(${SMOKE_REPO_ROOT}/Solver ${CMAKE_BINARY_DIR}/smoke-solver EXCLUDE_FROM_ALL)
   endif()
-  add_executable(smoke_gpu_compare apps/gpu_compare/main.cpp)
+  add_executable(smoke_gpu_compare apps/gpu_compare/main.cpp scenes/Building.cpp)
+  target_include_directories(smoke_gpu_compare PRIVATE scenes)
   target_link_libraries(smoke_gpu_compare PRIVATE smoke_gpu smoke_solver)
   smoke_gpu_set_warnings(smoke_gpu_compare)
   if(MINGW)
@@ -122,9 +123,11 @@ endif()
 # Error against time of the pressure solvers on the GPU (D30). The mesh readers are only for the house scenario.
 add_executable(smoke_gpu_pressure
   apps/gpu_pressure/main.cpp
+  scenes/Building.cpp
   ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
   ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
 )
+target_include_directories(smoke_gpu_pressure PRIVATE scenes)
 target_link_libraries(smoke_gpu_pressure PRIVATE smoke_gpu)
 target_compile_definitions(smoke_gpu_pressure PRIVATE SMOKE_HOUSE_DIR="${SMOKE_REPO_ROOT}/Integration/assets/house")
 smoke_gpu_set_warnings(smoke_gpu_pressure)
@@ -144,6 +147,8 @@ if(SMOKE_GPU_BUILD_VIZ)
   list(TRANSFORM SMOKE_SCENE_SOURCES APPEND .cpp)
   add_executable(smoke_gpu_viz
     viz/src/main.cpp
+    viz/src/BuildingScene.cpp
+    scenes/Building.cpp
     viz/src/SmokeSolver.cpp
     viz/src/Texture3D.cpp
     ${SMOKE_SCENE_SOURCES}
@@ -151,7 +156,7 @@ if(SMOKE_GPU_BUILD_VIZ)
     ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
     ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
   )
-  target_include_directories(smoke_gpu_viz BEFORE PRIVATE viz/include)
+  target_include_directories(smoke_gpu_viz BEFORE PRIVATE viz/include scenes)
   target_include_directories(smoke_gpu_viz PRIVATE ${SMOKE_INTEGRATION}/include)
   target_link_libraries(smoke_gpu_viz PRIVATE smoke_gpu RendererLib)
   target_compile_definitions(smoke_gpu_viz PRIVATE

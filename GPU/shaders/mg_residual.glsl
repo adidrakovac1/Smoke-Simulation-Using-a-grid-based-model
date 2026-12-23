@@ -1,6 +1,6 @@
 #include "grid.glsl"
 #include "mg_operator.glsl"
-// What is still wrong on a coarse level:  r = rhs - A p.
+// What is still wrong on any level:  r = rhs - A p.
 uniform sampler3D pressure;
 uniform sampler3D rhs;
 

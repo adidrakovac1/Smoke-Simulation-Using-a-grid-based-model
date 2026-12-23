@@ -11,7 +11,7 @@ enum class PressureMethod {
 
 struct PressureSettings {
     PressureMethod method = PressureMethod::FromParams;
-    // Multigrid only. Chosen by measurement, GPU/README.md, section 6.
+    // Multigrid only. Chosen by measurement, GPU/README.md, section 6. The building scene uses one cycle.
     int   cycles       = 2;     ///< V-cycles per step
     int   preSmooth    = 0;     ///< red-black iterations before going to the coarser level
     int   postSmooth   = 2;     ///< and after coming back
@@ -22,7 +22,8 @@ struct PressureSettings {
 /// Result of GpuSolver::measurePressure.
 struct PressureMeasurement {
     double ms          = 0.0;  ///< time until the GPU has finished
-    double rmsResidual = 0.0;  ///< root mean square of divergence - laplacian(p) over the air cells
+    double rmsResidual = 0.0;  ///< root mean square of divergence - laplacian(p) over the air cells, each
+                               ///< method in its own form of the equation at obstacles (Multigrid.h)
     double maxResidual = 0.0;
 };
 

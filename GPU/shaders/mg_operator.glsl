@@ -1,4 +1,5 @@
-// Multigrid: the pressure equation on a coarse level, in that level's own cell units. Needs grid.glsl.
+// Multigrid: the pressure equation on every level, in that level's own cell units. Needs grid.glsl. On the finest
+// level the shares are 0 or 1 and rhs is the divergence.
 //     sum over the 6 faces of  open * (p(neighbour) - p(c))  =  rhs(c)
 
 uniform sampler3D faces;

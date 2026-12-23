@@ -33,8 +33,8 @@ private:
     const gpu::GpuSolver* solver_;
 };
 
-/// The pressure solver of every smoke box in smoke_gpu_viz, chosen in its own panel (viz/src/main.cpp): the scenes
-/// keep their solver private and know nothing about multigrid. Default: multigrid (D30).
+/// The pressure solver of the smoke boxes in smoke_gpu_viz, chosen in its own panel (viz/src/main.cpp): the scenes
+/// keep their solver private and know nothing about multigrid (D30).
 gpu::PressureSettings& gpuPressureSettings();
 
 class SmokeSolver {

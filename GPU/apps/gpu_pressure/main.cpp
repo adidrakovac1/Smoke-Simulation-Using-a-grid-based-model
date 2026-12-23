@@ -1,12 +1,13 @@
 // smoke_gpu_pressure (G5, D30): how fast do Jacobi, red-black SOR and multigrid get rid of the error in the pressure?
 //
-//   smoke_gpu_pressure [--scena kutija|kuca] [--mreza N] [--koraci N] [--ponavljanja N] [--put compute|fragment]
+//   smoke_gpu_pressure [--scena kutija|kuca|zgrada] [--mreza N] [--koraci N] [--ponavljanja N] [--put compute|fragment]
 //                      [--omega X] [--pre N] [--post N] [--najgrublja N]
 //
 // The flow develops for a number of steps; then the pressure equation of the last step is solved again from p = 0
 // with every method and a growing amount of work. All rows therefore have the same input. One warm-up, then N repeats.
 // Output is CSV: method, work, residual (rms, max, rms relative to p = 0), milliseconds (median, min, max).
 
+#include "Building.h"
 #include "smokegpu/GpuContext.h"
 #include "smokegpu/GpuSolver.h"
 
@@ -91,7 +92,15 @@ int main(int argc, char** argv) {
         smoke::SmokeParams params;
         smoke::ObstacleGrid obstacles;
         const bool house = arg["--scena"] == "kuca";
+        const bool building = arg["--scena"] == "zgrada";
         if (house) setUpHouse(grid, params, obstacles);
+        if (building) {
+            const smoke::scenes::BuildingState state;
+            grid = smoke::scenes::buildingGrid(0.1f);
+            smoke::scenes::buildingParams(state, grid, params);
+            smoke::scenes::buildingObstacles(state, grid, obstacles);
+            smoke::scenes::addBuildingDoor(state, 0.0f, obstacles);
+        }
 
         PressureSettings mg;
         mg.method         = PressureMethod::Multigrid;
@@ -101,13 +110,13 @@ int main(int argc, char** argv) {
         mg.coarsestSmooth = static_cast<int>(number("--najgrublja", mg.coarsestSmooth));
 
         GpuSolver solver(grid, params, path);
-        if (house) solver.setObstacles(obstacles);
+        if (house || building) solver.setObstacles(obstacles);
         const int steps = std::max(1, static_cast<int>(number("--koraci", 60)));
         for (int s = 0; s < steps; ++s) solver.step();
 
         std::printf("# %s | OpenGL %s | put %s | %s %dx%dx%d | poslije %d koraka | V(%d,%d) omega %.2f, najgrublja %d\n",
                     context.info().renderer.c_str(), context.info().version.c_str(), pathName(path),
-                    house ? "kuca" : "kutija", grid.nx, grid.ny, grid.nz, steps, mg.preSmooth, mg.postSmooth,
+                    building ? "zgrada" : house ? "kuca" : "kutija", grid.nx, grid.ny, grid.nz, steps, mg.preSmooth, mg.postSmooth,
                     static_cast<double>(mg.omega), mg.coarsestSmooth);
         const int repeats = std::max(1, static_cast<int>(number("--ponavljanja", 10)));
         double fastest = 0.0, slowest = 0.0;

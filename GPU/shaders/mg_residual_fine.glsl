@@ -1,6 +1,7 @@
 #include "grid.glsl"
 #include "cells.glsl"
-// What is still wrong on the finest level:  r = divergence - laplacian(p),  0 in solid cells. The solid cells of
+// Only for measurements of Jacobi and red-black SOR: what is still wrong in the equation they solve,
+//  r = divergence - laplacian(p),  0 in solid cells. The solid cells of
 // p must hold the mean of their open neighbours (extend_into_solids.glsl), as in the reference solver.
 uniform sampler3D pressure;
 uniform sampler3D divergence;

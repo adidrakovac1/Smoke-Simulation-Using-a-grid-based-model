@@ -18,11 +18,7 @@ SmokeSolver::SmokeSolver(const SolverConfig& config)
 SmokeSolver::~SmokeSolver() = default;
 
 gpu::PressureSettings& gpuPressureSettings() {
-    static gpu::PressureSettings settings = [] {
-        gpu::PressureSettings s;
-        s.method = gpu::PressureMethod::Multigrid;
-        return s;
-    }();
+    static gpu::PressureSettings settings;
     return settings;
 }
 

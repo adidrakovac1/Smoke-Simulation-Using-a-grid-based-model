@@ -25,7 +25,6 @@ Multigrid::Multigrid(GpuPath path) : path_(path) {
     };
     load(faces_, "mg_faces.glsl", CellFormat::RGBA);
     load(coarsenFaces_, "mg_coarsen_faces.glsl", CellFormat::RGBA);
-    load(smoothFine_, "mg_smooth_fine.glsl", CellFormat::R);
     load(smooth_, "mg_smooth.glsl", CellFormat::R);
     load(residualFine_, "mg_residual_fine.glsl", CellFormat::R);
     load(residual_, "mg_residual.glsl", CellFormat::R);
@@ -63,14 +62,26 @@ void Multigrid::build(const GridSize& grid, const FieldTexture& cells) {
 }
 
 const FieldTexture& Multigrid::residual(const FieldTexture& pressure, const FieldTexture& divergence,
-                                        const FieldTexture& cells) {
+                                        const FieldTexture& cells, bool ownEquation) {
     FieldTexture& r = levels_[0]->residual;
+    if (ownEquation) {
+        computeResidual(*levels_[0], pressure, divergence);
+        return r;
+    }
     residualFine_.use();
     residualFine_.setInput("pressure", 0, pressure);
     residualFine_.setInput("divergence", 1, divergence);
     residualFine_.setInput("cells", 2, cells);
     residualFine_.run(r, CellBox::all(r));
     return r;
+}
+
+void Multigrid::computeResidual(Level& level, const FieldTexture& p, const FieldTexture& rhs) {
+    residual_.use();
+    residual_.setInput("pressure", 0, p);
+    residual_.setInput("rhs", 1, rhs);
+    residual_.setInput("faces", 2, level.faces);
+    residual_.run(level.residual, CellBox::all(level.residual));
 }
 
 void Multigrid::restrictInto(Level& coarse, const Level& fine) {
@@ -80,32 +91,17 @@ void Multigrid::restrictInto(Level& coarse, const Level& fine) {
     restrict_.run(coarse.rhs, CellBox::all(coarse.rhs));
 }
 
-void Multigrid::smoothFine(FieldTexture& p, FieldTexture& scratch, const FieldTexture& divergence,
-                           const FieldTexture& cells, int iterations, float omega,
-                           const std::function<void()>& extendFine) {
-    for (int sweep = 0; sweep < 2 * iterations; ++sweep) {
-        smoothFine_.use();
-        smoothFine_.setInput("pressure", 0, p);
-        smoothFine_.setInput("divergence", 1, divergence);
-        smoothFine_.setInput("cells", 2, cells);
-        smoothFine_.set("colour", sweep & 1);
-        smoothFine_.set("omega", omega);
-        smoothFine_.run(scratch, CellBox::all(scratch));
-        p.swap(scratch);
-        if (sweep & 1) extendFine();
-    }
-}
-
-void Multigrid::smooth(Level& level, int iterations, float omega) {
+void Multigrid::smooth(FieldTexture& p, FieldTexture& scratch, const FieldTexture& rhs, const FieldTexture& faces,
+                       int iterations, float omega) {
     for (int sweep = 0; sweep < 2 * iterations; ++sweep) {
         smooth_.use();
-        smooth_.setInput("pressure", 0, level.error);
-        smooth_.setInput("rhs", 1, level.rhs);
-        smooth_.setInput("faces", 2, level.faces);
+        smooth_.setInput("pressure", 0, p);
+        smooth_.setInput("rhs", 1, rhs);
+        smooth_.setInput("faces", 2, faces);
         smooth_.set("colour", sweep & 1);
         smooth_.set("omega", omega);
-        smooth_.run(level.errorScratch, CellBox::interior(level.errorScratch));
-        level.error.swap(level.errorScratch);
+        smooth_.run(scratch, CellBox::all(scratch));
+        p.swap(scratch);
     }
 }
 
@@ -128,33 +124,28 @@ void Multigrid::descend(std::size_t index, const PressureSettings& settings) {
         balance_.setInput("faces", 1, level.faces);
         balance_.run(level.residual, CellBox::all(level.residual));  // residual is free here: use it as the second copy
         level.rhs.swap(level.residual);
-        smooth(level, settings.coarsestSmooth, settings.omega);
+        smooth(level.error, level.errorScratch, level.rhs, level.faces, settings.coarsestSmooth, settings.omega);
         return;
     }
-    smooth(level, settings.preSmooth, settings.omega);
-    residual_.use();
-    residual_.setInput("pressure", 0, level.error);
-    residual_.setInput("rhs", 1, level.rhs);
-    residual_.setInput("faces", 2, level.faces);
-    residual_.run(level.residual, CellBox::all(level.residual));
+    smooth(level.error, level.errorScratch, level.rhs, level.faces, settings.preSmooth, settings.omega);
+    computeResidual(level, level.error, level.rhs);
     restrictInto(*levels_[index + 1], level);
     descend(index + 1, settings);
     correct(level.error, level.errorScratch, *levels_[index + 1]);
-    smooth(level, settings.postSmooth, settings.omega);
+    smooth(level.error, level.errorScratch, level.rhs, level.faces, settings.postSmooth, settings.omega);
 }
 
 void Multigrid::cycle(FieldTexture& pressure, FieldTexture& scratch, const FieldTexture& divergence,
-                      const FieldTexture& cells, const PressureSettings& settings,
-                      const std::function<void()>& extendFine) {
-    smoothFine(pressure, scratch, divergence, cells, settings.preSmooth, settings.omega, extendFine);
+                      const PressureSettings& settings) {
+    const FieldTexture& faces = levels_[0]->faces;
+    smooth(pressure, scratch, divergence, faces, settings.preSmooth, settings.omega);
     if (levels_.size() > 1) {
-        residual(pressure, divergence, cells);
+        computeResidual(*levels_[0], pressure, divergence);
         restrictInto(*levels_[1], *levels_[0]);
         descend(1, settings);
         correct(pressure, scratch, *levels_[1]);
-        extendFine();
     }
-    smoothFine(pressure, scratch, divergence, cells, settings.postSmooth, settings.omega, extendFine);
+    smooth(pressure, scratch, divergence, faces, settings.postSmooth, settings.omega);
 }
 
 } // namespace smoke::gpu

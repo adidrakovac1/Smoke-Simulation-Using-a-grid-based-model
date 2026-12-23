@@ -1188,6 +1188,9 @@ perf/summarize_rounds.sh OUT none sphere blanket
 
 ### GPU-001: V-ciklus umjesto Jacobi i red-black SOR: ZADRŽATI (kao izbor)
 
+**Zamijenjeno sa GPU-002 (odjeljak 11):** ova verzija je u sceni s tankim preprekama divergirala. Brojevi za multigrid ispod
+vrijede za staru verziju.
+
 - Datum / računar: 2026-12-23 / PC-1 (Apple M4, GPU istog čipa, OpenGL 4.1, put `fragment`)
 - Commit: radno stablo na 182fb50 (osnova: Jacobi i SOR iz iste gradnje i istog pokretanja)
 - Nivo i tehnika: GPU, druga metoda (mijenja rezultat, odluka D30)
@@ -1251,3 +1254,64 @@ greška nije veća od multigridove. Ako takvog nema, osnova je najtačniji red (
   ponavljanja.
 
 Ponoviti: `GPU/build/smoke_gpu_pressure --mreza 128` i `--scena kuca`.
+
+---
+
+## 11. Multigrid s istom jednačinom na svim nivoima, PC-1 (2026-12-24, D30 / D31)
+
+### GPU-002: zatvorene strane ćelija i na najfinijem nivou: ZADRŽATI (ispravka greške)
+
+- Datum / računar: 2026-12-24 / PC-1 (Apple M4, OpenGL 4.1, put `fragment`). Commit: radno stablo na cf47444.
+- Razlog: u zgradi (D31) je GPU-001 divergirao, jer najfiniji i grubi nivoi nisu isto računali prepreku od jedne ćelije.
+- Postupak, parametri i greška kao u GPU-001, plus `--scena zgrada`. Jedno zagrijavanje, 10 ponavljanja.
+- Kod prepreka svaka metoda mjeri ostatak **svoje** jednačine (`Multigrid.h`), pa su greške multigrida i Jacobi/SOR u kući i
+  zgradi samo približno uporedive. Bez prepreka je jednačina ista.
+
+| Mreža | Metoda | Greška | Medijan (ms) | Raspon (ms) |
+| :--- | :--- | ---: | ---: | ---: |
+| 64³ | SOR 1,5, 6 it. | 25% | 2.881 | 2.752 do 3.334 |
+| 64³ | Jacobi, 40 it. | 7,5% | 6.498 | 6.365 do 6.878 |
+| 64³ | Jacobi, 320 it. | 2,2% | 50.539 | 47.619 do 59.516 |
+| 64³ | multigrid, 1 ciklus | 9,3% | 6.021 | 5.625 do 7.649 |
+| 64³ | multigrid, 2 ciklusa | 0,69% | 10.895 | 10.496 do 10.969 |
+| 64³ | multigrid, 4 ciklusa | 0,014% | 20.588 | 19.692 do 20.939 |
+| 128³ | SOR 1,5, 6 it. | 68% | 8.340 | 7.692 do 9.265 |
+| 128³ | Jacobi, 40 it. | 21% | 25.948 | 19.617 do 33.647 |
+| 128³ | Jacobi, 320 it. | 9,8% | 239.325 | 226.733 do 430.726 |
+| 128³ | multigrid, 1 ciklus | 10% | 12.329 | 10.587 do 13.459 |
+| 128³ | multigrid, 2 ciklusa | 1,3% | 22.647 | 20.335 do 27.635 |
+| 128³ | multigrid, 4 ciklusa | 0,037% | 44.712 | 41.675 do 56.245 |
+| 192³ | SOR 1,5, 6 it. | 100% | 33.152 | 29.432 do 36.132 |
+| 192³ | Jacobi, 40 it. | 31% | 83.548 | 62.567 do 96.305 |
+| 192³ | Jacobi, 320 it. | 19% | 759.005 | 744.291 do 823.996 |
+| 192³ | multigrid, 1 ciklus | 12% | 28.433 | 20.877 do 37.588 |
+| 192³ | multigrid, 2 ciklusa | 1,9% | 63.464 | 55.333 do 76.067 |
+| 192³ | multigrid, 4 ciklusa | 0,056% | 135.653 | 113.097 do 200.261 |
+| kuća 192x40x152 | SOR 1,5, 6 it. | 29% | 6.545 | 6.133 do 6.904 |
+| kuća 192x40x152 | Jacobi, 40 it. | 9,3% | 28.409 | 19.883 do 50.233 |
+| kuća 192x40x152 | Jacobi, 320 it. | 2,1% | 252.525 | 245.581 do 312.442 |
+| kuća 192x40x152 | multigrid, 1 ciklus | 14% | 12.111 | 10.062 do 16.995 |
+| kuća 192x40x152 | multigrid, 2 ciklusa | 1,5% | 18.043 | 17.339 do 18.371 |
+| kuća 192x40x152 | multigrid, 4 ciklusa | 0,53% | 38.880 | 37.549 do 40.945 |
+| zgrada 240x64x192 | SOR 1,5, 6 it. | 16% | 14.801 | 13.468 do 19.283 |
+| zgrada 240x64x192 | Jacobi, 40 it. | 12% | 125.138 | 113.314 do 194.636 |
+| zgrada 240x64x192 | Jacobi, 320 it. | 12% | 1048.942 | 1034.238 do 1135.294 |
+| zgrada 240x64x192 | multigrid, 1 ciklus | 18% | 17.983 | 16.308 do 19.350 |
+| zgrada 240x64x192 | multigrid, 2 ciklusa | 1,9% | 30.406 | 28.495 do 32.987 |
+| zgrada 240x64x192 | multigrid, 4 ciklusa | 1,1% | 68.647 | 54.706 do 101.202 |
+
+**S pri istoj tačnosti** (izbor osnove kao u GPU-001; ">" = osnova je manje tačna, S je donja granica):
+
+| Mreža | 1 ciklus | 2 ciklusa |
+| :--- | ---: | ---: |
+| 64³ | 1,08 (prema jacobi 40, šum) | > 4,64 (prema jacobi 320) |
+| 128³ | 19,41 (prema jacobi 320) | > 10,57 (prema jacobi 320) |
+| 192³ | > 26,69 (prema jacobi 320) | > 11,96 (prema jacobi 320) |
+| kuća 192x40x152 | 0,83 (prema jacobi 20, šum) | > 14,00 (prema jacobi 320) |
+| zgrada 240x64x192 | 0,82 (prema sor_1.5 6, šum) | > 1,83 (prema jacobi 20) |
+
+- Bez prepreka je greška kao u GPU-001. Vrijeme na 128³ i 192³ je veće nego u GPU-001 (druga sesija, pa samo okvirno);
+  mogući razlog je tekstura otvorenih strana (`RGBA32F`) koja se sada čita i na najfinijem nivou. Nije ispitano.
+- U zgradi osnova Jacobi i SOR ne ide ispod 12% ni s više iteracija, pa S tamo nema puno značenje.
+- Širenje dima u zgradi i gubitak dima sa SOR-om: `GPU/README.md`, odjeljak 7.
+- **Nije izmjereno:** put `compute`, PC-2, CPU sa svim nitima.
