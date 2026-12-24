@@ -10,6 +10,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/SolverConfig.h"
 #include "smoke/StepTimings.h"
+#include "smokegpu/FanJet.h"
 #include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
 #include "smokegpu/SourceColours.h"
@@ -51,6 +52,7 @@ struct GpuSceneSettings {
     SmokeDrawing          drawing;
     bool                  frozen = false;  ///< step() does nothing: for measuring the drawing on the same smoke
     gpu::Gap              gap;
+    gpu::FanJet           fanJet;
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

@@ -10,6 +10,9 @@ uniform vec4  fanCentre[8];  // centre of the face in cell coordinates, radius i
 uniform vec4  fanAxis[8];    // unit direction, reach in cells
 uniform vec4  fanBlow[8];    // speed, share of the gap closed in this step, spread, 1 = stopped by solid cells
 
+uniform bool  fanSeenFromMiddle;  // FanJet.h
+uniform float fanRimBoost;
+
 // Is there a solid cell between the fan's face (point from) and the cell? The first 2.5 cells are skipped: the
 // fan's own body may be there. Same walk as hiddenBySolid in Solver/src/stages/Forces.cpp.
 bool hiddenBySolid(vec3 from, vec3 cell) {
@@ -34,13 +37,16 @@ vec4 cellValue(ivec3 ghost) {
         float a = dot(d, n);
         if (a < 0.0 || a > reach) continue;
         float rc = radius + spread * a;
-        if (dot(d, d) - a * a > rc * rc) continue;
+        float off2 = dot(d, d) - a * a;  // squared distance from the axis
+        if (off2 > rc * rc) continue;
         float target = fanBlow[f].x * (1.0 - a / reach);
         if (spread > 0.0) target *= radius / rc;
         float along = dot(u, n);
         if (along >= target) continue;  // already at least as fast: the fan does not brake it
-        if (fanBlow[f].w > 0.0 && hiddenBySolid(fanCentre[f].xyz + (radius / rc) * (d - a * n), vec3(c))) continue;
-        u += fanBlow[f].y * (target - along) * n;
+        vec3 from = fanCentre[f].xyz;
+        if (!fanSeenFromMiddle) from += (radius / rc) * (d - a * n);
+        if (fanBlow[f].w > 0.0 && hiddenBySolid(from, vec3(c))) continue;
+        u += min(1.0, fanBlow[f].y * (1.0 + fanRimBoost * off2 / (rc * rc))) * (target - along) * n;
     }
     return vec4(wallSign(ghost) * u, 0.0);
 }

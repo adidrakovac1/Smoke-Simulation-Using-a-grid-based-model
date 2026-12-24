@@ -98,7 +98,7 @@ struct PackedSor {
 struct Kernels {
     GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
         extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
-        colourSources, extendColour, advectColour, uncoverColour, colourDrawing;
+        colourSources, extendColour, advectColour, uncoverColour, colourDrawing, copyRG, copyRGBA;
 
     explicit Kernels(GpuPath path) {
         const auto load = [&](GridKernel& kernel, const char* file, CellFormat output) {
@@ -129,6 +129,8 @@ struct Kernels {
         load(advectColour, "advect_colour.glsl", CellFormat::RGBA);
         load(uncoverColour, "uncover_scalars.glsl", CellFormat::RGBA);
         load(colourDrawing, "display.glsl", CellFormat::HalfRGBA);
+        load(copyRG, "copy.glsl", CellFormat::RG);
+        load(copyRGBA, "copy.glsl", CellFormat::RGBA);
     }
 };
 
@@ -163,9 +165,12 @@ struct GpuSolver::Impl {
 
     // Obstacles. Empty when there are none.
     std::vector<std::uint8_t> cells;
+    std::vector<std::uint8_t> fillPass;  // work space of fillUncovered
+    bool  byRegion            = true;
     float bodyVelocity[3]     = {0.0f, 0.0f, 0.0f};
     bool  moves               = false;
     Gap   gap;
+    FanJet fanJet;
     bool  hasGaps             = false;  // some cell has kGapBit
     float porousDrag          = 0.0f;
     float porousDensityFilter = 0.0f;
@@ -185,12 +190,24 @@ struct GpuSolver::Impl {
         field.swap(second);
     }
 
+    // The same for a box only: the rest of the second copy is older, so the box is copied back instead.
+    void runInto(const GridKernel& kernel, FieldTexture& field, FieldTexture& second, const CellBox& box) const {
+        if (box.nx == field.sizeX() && box.ny == field.sizeY() && box.nz == field.sizeZ()) return runInto(kernel, field, second);
+        kernel.run(second, box);
+        const GridKernel& copy = field.format() == CellFormat::RG ? kernels.copyRG : kernels.copyRGBA;
+        copy.use();
+        copy.setInput("source", 0, second);
+        copy.run(field, box);
+    }
+
     void prepareColour() {
         if (!sourceColours.enabled) colour.reset();
         else if (!colour) colour = std::make_unique<Colour>(grid);  // smoke that is already there has no own colour
     }
 
-    void addSources(float dt, bool withSources) {
+    void addSources(float dt, bool withSources) { addSources(dt, withSources, CellBox::all(f->scalars)); }
+
+    void addSources(float dt, bool withSources, const CellBox& box) {
         float sphere[kMaxSources * 4], rate[kMaxSources * 4], rgb[kMaxSources * 4];
         int   count = 0;
         const auto add = [&](const SmokeSource& s, std::size_t index) {
@@ -228,7 +245,7 @@ struct GpuSolver::Impl {
         k.set("sourceCount", count);
         k.set4Array("sourceSphere[0]", count, sphere);
         k.set4Array("sourceRate[0]", count, rate);
-        runInto(k, f->scalars, f->scalars0);
+        runInto(k, f->scalars, f->scalars0, box);
         if (!colour) return;
         const GridKernel& c = kernels.colourSources;
         c.use();
@@ -240,7 +257,7 @@ struct GpuSolver::Impl {
         c.set4Array("sourceSphere[0]", count, sphere);
         c.set4Array("sourceRate[0]", count, rate);
         c.set4Array("sourceColour[0]", count, rgb);
-        runInto(c, colour->tint, colour->tint0);
+        runInto(c, colour->tint, colour->tint0, box);
     }
 
     void applyForces(float dt) {
@@ -273,6 +290,8 @@ struct GpuSolver::Impl {
         k.set("buoyancyBeta", params.buoyancyBeta);
         k.set("ambientTemp", params.ambientTemp);
         k.set("fanCount", count);
+        k.set("fanSeenFromMiddle", fanJet.seenFromMiddle);
+        k.set("fanRimBoost", std::max(0.0f, fanJet.rimBoost));
         k.set4Array("fanCentre[0]", count, centre);
         k.set4Array("fanAxis[0]", count, axis);
         k.set4Array("fanBlow[0]", count, blow);
@@ -292,7 +311,9 @@ struct GpuSolver::Impl {
         enforceSolidVelocity(fadeFactor(dt, porousDrag));
     }
 
-    void enforceSolidVelocity(float dragFactor) {
+    void enforceSolidVelocity(float dragFactor) { enforceSolidVelocity(dragFactor, CellBox::all(f->velocity)); }
+
+    void enforceSolidVelocity(float dragFactor, const CellBox& box) {
         if (!hasObstacles()) return;
         const GridKernel& k = kernels.solidVelocity;
         k.use();
@@ -300,7 +321,7 @@ struct GpuSolver::Impl {
         k.setInput("cells", 1, f->cells);
         k.set("dragFactor", dragFactor);
         k.set3("bodyVelocity", bodyVelocity);
-        runInto(k, f->velocity, f->velocity0);
+        runInto(k, f->velocity, f->velocity0, box);
     }
 
     void advectVelocity(float dt) {
@@ -488,14 +509,15 @@ struct GpuSolver::Impl {
     // D23, fillUncoveredCells on the CPU: which cell gets its value in which pass depends only on the old and the
     // new cells, so that is worked out here; the values themselves stay on the GPU.
     void fillUncovered(const std::vector<std::uint8_t>& before, const std::vector<std::uint8_t>& after,
-                       const float oldBodyVelocity[3]) {
-        std::vector<std::uint8_t> fillPass(after.size(), 0);
+                       const float oldBodyVelocity[3], const CellBox& box) {
+        fillPass.resize(after.size());  // only the values in the box are used
         struct Cell { int i, j, k; };
         std::vector<Cell> open, rest;
-        for (int k = 1; k <= grid.nz; ++k)
-            for (int j = 1; j <= grid.ny; ++j)
-                for (int i = 1; i <= grid.nx; ++i) {
+        for (int k = box.z; k < box.z + box.nz; ++k)
+            for (int j = box.y; j < box.y + box.ny; ++j)
+                for (int i = box.x; i < box.x + box.nx; ++i) {
                     const std::size_t c = cellIndex(i, j, k);
+                    fillPass[c] = 0;  // the ghost layer too: it is never solid
                     if (isSolid(after[c])) {
                         fillPass[c] = kSolidNow;
                     } else if (isSolid(before[c])) {
@@ -524,21 +546,21 @@ struct GpuSolver::Impl {
         }
         FieldTexture& passTexture = f->fillPass;
         if (!passTexture.id()) passTexture.allocate(grid, CellFormat::Byte);
-        passTexture.uploadBytes(fillPass);
+        passTexture.uploadBytes(fillPass, box);
 
         const GridKernel& v = kernels.uncoverVelocity;
         v.use();
         v.setInput("velocity", 0, f->velocity);
         v.setInput("fillPass", 1, passTexture);
         v.set3("bodyVelocity", oldBodyVelocity);
-        runInto(v, f->velocity, f->velocity0);
+        runInto(v, f->velocity, f->velocity0, box);
         const auto fill = [&](const GridKernel& s, FieldTexture& field, FieldTexture& second) {
             for (int pass = 1; pass <= passes; ++pass) {
                 s.use();
                 s.setInput("scalars", 0, field);
                 s.setInput("fillPass", 1, passTexture);
                 s.setUnsigned("currentPass", static_cast<unsigned>(pass));
-                runInto(s, field, second);
+                runInto(s, field, second, box);
             }
         };
         fill(kernels.uncoverScalars, f->scalars, f->scalars0);
@@ -646,6 +668,7 @@ const SourceColours&    GpuSolver::sourceColours() const { return impl_->sourceC
 
 SourceShape&            GpuSolver::sourceShape() { return impl_->sourceShape; }
 Gap&                    GpuSolver::gap() { return impl_->gap; }
+FanJet&                 GpuSolver::fanJet() { return impl_->fanJet; }
 
 PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const PressureSettings& settings) {
     Impl& s = *impl_;
@@ -691,12 +714,18 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
 
     std::vector<std::uint8_t> next(static_cast<std::size_t>(s.f->cells.cells()), 0);  // the ghost layer stays Fluid
     bool any = false, moves = false, gaps = false;
+    // The box around every cell that is not what it was, or that moves: a moving cell has a new velocity.
+    int  lo[3] = {s.grid.nx, s.grid.ny, s.grid.nz}, hi[3] = {0, 0, 0};
+    bool changed = false;
+    const std::vector<std::uint8_t>& old = s.cells;  // empty: there were no obstacles
     for (int k = 1; k <= s.grid.nz; ++k)
         for (int j = 1; j <= s.grid.ny; ++j)
             for (int i = 1; i <= s.grid.nx; ++i) {
-                std::uint8_t cell = static_cast<std::uint8_t>(grid.at(i, j, k));
-                if (cell == 0) continue;
-                any = true;
+                std::uint8_t       cell = static_cast<std::uint8_t>(grid.at(i, j, k));
+                const std::size_t  c = s.cellIndex(i, j, k);
+                const std::uint8_t was = old.empty() ? std::uint8_t{0} : old[c];
+                if (cell == 0 && was == 0) continue;
+                any = any || cell != 0;
                 if (cell == kSolid && grid.isMoving(i, j, k)) {
                     cell |= kMovingBit;
                     moves = true;
@@ -704,7 +733,14 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
                     gaps = true;
                     cell = kSolid | kGapBit;  // see Gap in GpuSolver.h
                 }
-                next[s.cellIndex(i, j, k)] = cell;
+                next[c] = cell;
+                changed = changed || cell != was;
+                if (cell == was && (cell & kMovingBit) == 0) continue;
+                const int at[3] = {i, j, k};
+                for (int a = 0; a < 3; ++a) {
+                    lo[a] = std::min(lo[a], at[a]);
+                    hi[a] = std::max(hi[a], at[a]);
+                }
             }
     if (!any) {
         clearObstacles();
@@ -712,10 +748,24 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     }
 
     const GlStateGuard guard;
-    s.f->cells.uploadBytes(next);
-    s.multigridDirty = true;
-    if (s.packed) s.packed->wallsDirty = true;
-    if (s.hasObstacles() && (s.moves || moves)) s.fillUncovered(s.cells, next, s.bodyVelocity);
+    // One cell more for the neighbours, whose velocity depends on the changed cells, and one for their ghost cells.
+    // Outside this box the last step has left exactly what the passes below would write.
+    CellBox box = CellBox::all(s.f->cells);
+    if (s.byRegion && s.hasObstacles() && s.steps > 0) {
+        const int size[3] = {box.nx, box.ny, box.nz};
+        for (int a = 0; a < 3; ++a) {
+            lo[a] = std::max(lo[a] - 2, 0);
+            hi[a] = std::min(hi[a] + 2, size[a] - 1);
+        }
+        box = {lo[0], lo[1], lo[2], hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1};
+        if (!changed && !moves) box = {};  // only the numbers below may be new
+    }
+    if (changed || !s.byRegion) {
+        s.multigridDirty = true;
+        if (s.packed) s.packed->wallsDirty = true;
+    }
+    if (box.nx > 0) s.f->cells.uploadBytes(next, box);
+    if (box.nx > 0 && s.hasObstacles() && (s.moves || moves)) s.fillUncovered(s.cells, next, s.bodyVelocity, box);
     s.cells = std::move(next);
     s.moves = moves;
     s.hasGaps = gaps;
@@ -723,12 +773,15 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     s.porousDrag          = grid.porousDrag;
     s.porousDensityFilter = grid.porousDensityFilter;
     s.outflowRate         = grid.outflowRate;
+    if (box.nx <= 0) return true;
     // Bring the current state in line with the new obstacles straight away.
-    s.enforceSolidVelocity(1.0f);
-    s.addSources(0.0f, false);  // no sources: only clears the solid cells
+    s.enforceSolidVelocity(1.0f, box);
+    s.addSources(0.0f, false, box);  // no sources: only clears the solid cells
     s.drawingDirty = true;
     return true;
 }
+
+void GpuSolver::setObstaclesByRegion(bool on) { impl_->byRegion = on; }
 
 void GpuSolver::clearObstacles() {
     Impl& s = *impl_;

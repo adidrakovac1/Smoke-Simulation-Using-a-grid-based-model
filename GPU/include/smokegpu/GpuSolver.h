@@ -9,6 +9,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/StepTimings.h"
 #include "smokegpu/GpuPath.h"
+#include "smokegpu/FanJet.h"
 #include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
 #include "smokegpu/SourceColours.h"
@@ -73,6 +74,7 @@ public:
     const SourceColours& sourceColours() const;
     SourceShape& sourceShape();
     Gap& gap();  ///< used only where setObstacles found gap cells
+    FanJet& fanJet();
     /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
     /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
     PressureMeasurement measurePressure(const SmokeParams& params, const PressureSettings& settings);
@@ -81,6 +83,9 @@ public:
     /// per change; the step itself then handles the obstacles on the GPU.
     bool setObstacles(const ObstacleGrid& grid);
     void clearObstacles();
+    /// setObstacles works only on the box around the cells that changed. false = on the whole grid, the version before
+    /// D38: the same result, slower, only to compare the two.
+    void setObstaclesByRegion(bool on);
     bool hasObstacles() const;
 
     /// The density as an OpenGL 3D texture (GL_R32F, interior cells only, linear filtering), for drawing without

@@ -230,6 +230,66 @@ bool checkPackedSor(GpuPath path) {
     return most > 0.0 && worst <= 1e-4 * most;
 }
 
+// setObstacles on the box around the change must leave the same bits as on the whole grid: after every call, after every
+// step, with colours, for both ways of storing SOR and for multigrid. The obstacles: a block that slides (less than a cell
+// per step), stops, jumps and goes to the corner of the box, a second one that appears and is taken away, a porous one.
+bool checkObstacleRegion(GpuPath path) {
+    const smoke::GridSize grid{45, 31, 38};
+    smoke::SmokeParams p;
+    p.pressureSolver    = smoke::PressureSolver::RedBlackGaussSeidel;
+    p.jacobiIterations  = 6;
+    p.warmStartPressure = true;
+    p.source.softEdge   = 0.5f;
+    const auto block = [&](smoke::ObstacleGrid& o, int x, int y, int z, int size, smoke::CellType type, bool moving) {
+        for (int k = z; k < std::min(z + size, grid.nz + 1); ++k)
+            for (int j = y; j < std::min(y + size, grid.ny + 1); ++j)
+                for (int i = x; i < std::min(x + size, grid.nx + 1); ++i) {
+                    o.set(i, j, k, type);
+                    if (moving) o.setMoving(i, j, k);
+                }
+    };
+    const auto obstacles = [&](int s) {
+        smoke::ObstacleGrid o = room(grid);
+        const int x = s < 12 ? 16 + s / 3 : s < 16 ? 20 : s < 22 ? 28 : 1;
+        block(o, x, s < 22 ? 5 : 1, s < 22 ? 16 : 1, 5, smoke::CellType::Solid, s < 12);
+        if (s < 12) o.bodyVelocity[0] = 5.0f + 0.1f * static_cast<float>(s);
+        if (s >= 6 && s < 18) block(o, 40, 27, 34, 6, smoke::CellType::Solid, false);  // in the far corner
+        if (s >= 14) block(o, 20, 14, 18, 4, smoke::CellType::Porous, false);
+        o.porousDrag = 3.0f;
+        return o;
+    };
+    std::size_t wrong = 0, compared = 0;
+    double      most  = 0.0;
+    for (const int method : {0, 1, 2}) {
+        GpuSolver whole(grid, p, path), region(grid, p, path);
+        whole.setObstaclesByRegion(false);
+        for (GpuSolver* solver : {&whole, &region}) {
+            solver->pressure().packedSor = method == 1;
+            if (method == 2) solver->pressure().method = PressureMethod::Multigrid;
+            solver->sourceColours().enabled = true;
+        }
+        const auto same = [&] {
+            const smoke::Diagnostics a = whole.diagnostics(), b = region.diagnostics();
+            wrong += a.totalMass != b.totalMass || a.maxSpeed != b.maxSpeed || a.maxDivAfter != b.maxDivAfter;
+            const smoke::DensityView x = whole.density(), y = region.density();
+            for (int c = 0; c < grid.nx * grid.ny * grid.nz; ++c, ++compared) {
+                wrong += x.origin[c] != y.origin[c];
+                most = std::max(most, double(x.origin[c]));
+            }
+        };
+        for (int s = 0; s < 30; ++s) {
+            whole.setObstacles(obstacles(s));
+            region.setObstacles(obstacles(s));
+            same();
+            whole.step();
+            region.step();
+            same();
+        }
+    }
+    std::printf("  setObstacles samo oko promjene: %zu od %zu vrijednosti drugacije nego na cijeloj mrezi\n", wrong, compared);
+    return wrong == 0 && most > 0.0;
+}
+
 // Two sources, red and blue, obstacles and fading. Every bit of smoke comes from a coloured source, so the amount in the
 // colour texture must equal the density, and red + blue must equal the amount.
 bool checkColours(GpuPath path) {
@@ -294,6 +354,7 @@ int main() {
             ok = checkSolver(path) && ok;
             ok = checkMultigrid(path) && ok;
             ok = checkPackedSor(path) && ok;
+            ok = checkObstacleRegion(path) && ok;
             ok = checkWalls(path) && ok;
             ok = checkColours(path) && ok;
             const GLenum glError = glGetError();

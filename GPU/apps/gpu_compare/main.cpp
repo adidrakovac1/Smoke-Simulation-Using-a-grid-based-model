@@ -1,7 +1,7 @@
 // smoke_gpu_compare (G3, GPU/README.md): runs the same scenario on the CPU reference (Solver/) and on the GPU and
 // prints how far apart the results are, and how long a step takes on each.
 //
-//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da]
+//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele]
 //
 // --scena zgrada runs only the building (D31) on its own grid; its fire door starts to close after a third of the steps.
 // --sor gpu: red-black SOR as the GPU version really runs it, without the solid cells (D32). The default here is the rule
@@ -13,6 +13,7 @@
 // the other did just before (GPU-007), so S is computed from two separate runs with this option.
 // --pakovano ne: red-black SOR on full textures, the version before D36.
 // --kopija da: also the time of copying the density from the GPU to the CPU after every step, and S with it. Default: ne.
+// --prepreke cijele: setObstacles on the whole grid, the version before D38.
 // S is of the step only. Where obstacles change while the scene runs, setObstacles is measured too, and S with it.
 // Accuracy: the relative L1 difference after step 10 must be at most kMaxL1. Later steps are only printed, because the
 // flow amplifies rounding. Not checked with --sor gpu where there are obstacles: that rule differs from the CPU on purpose.
@@ -167,7 +168,7 @@ Difference compare(const smoke::DensityView& a, const smoke::DensityView& b) {
 
 bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke::gpu::GpuPath path,
          const smoke::gpu::PressureSettings& pressure, smoke::gpu::StageTiming timing,
-         bool withCpu, bool withGpu, bool withCopy) {
+         bool withCpu, bool withGpu, bool withCopy, bool byRegion) {
     smoke::SolverConfig config;
     config.grid    = grid;
     config.params  = scenario.params;
@@ -175,6 +176,7 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
     smoke::SmokeSolver    cpu(config);
     smoke::gpu::GpuSolver gpu(grid, scenario.params, path);
     gpu.pressure() = pressure;
+    gpu.setObstaclesByRegion(byRegion);
     const bool waits = timing == smoke::gpu::StageTiming::Wait, queries = timing == smoke::gpu::StageTiming::Queries;
     gpu.setStageTiming(waits ? smoke::gpu::StageTiming::Off : timing);
 
@@ -298,7 +300,7 @@ Scenario buildingScenario(int steps) {
 
 struct Options {
     int         steps = 100, n = 64;
-    bool        building = false, withCpu = true, withGpu = true, withCopy = false;
+    bool        building = false, withCpu = true, withGpu = true, withCopy = false, byRegion = true;
     std::string path;  // empty: the best one of this computer
     smoke::gpu::PressureSettings pressure;
     smoke::gpu::StageTiming      timing = smoke::gpu::StageTiming::Off;
@@ -334,6 +336,7 @@ bool readOptions(int argc, char** argv, Options& o) {
         else if (name == "--sor") ok = either("gpu", "cpu", o.pressure.sorSkipsSolids);
         else if (name == "--pakovano") ok = either("da", "ne", o.pressure.packedSor);
         else if (name == "--kopija") ok = either("da", "ne", o.withCopy);
+        else if (name == "--prepreke") ok = either("dio", "cijele", o.byRegion);
         else if (name == "--samo") {
             ok = either("cpu", "gpu", o.withCpu);
             o.withGpu = !o.withCpu;
@@ -377,7 +380,7 @@ int main(int argc, char** argv) {
     std::printf("%s | OpenGL %s | put %s\n", context.info().renderer.c_str(), context.info().version.c_str(),
                 smoke::gpu::pathName(path));
     const auto runOne = [&](const Scenario& s, const smoke::GridSize& grid) {
-        return run(s, grid, o.steps, path, o.pressure, o.timing, o.withCpu, o.withGpu, o.withCopy);
+        return run(s, grid, o.steps, path, o.pressure, o.timing, o.withCpu, o.withGpu, o.withCopy, o.byRegion);
     };
     try {
         if (o.building) return runOne(buildingScenario(o.steps), smoke::scenes::buildingGrid(0.1f)) ? 0 : 1;

@@ -469,6 +469,8 @@ void BuildingScene::Step() {
     if (m_fixedDirty || m_restDirty || m_inMotion || m_moving >= 0 || DoorsWaiting()) UpdateObstacles();
     SyncSolverParams();
     smoke::gpuSceneSettings().gap = {0.01f * m_doorGap / CellSize(), kDoorMiddle / CellSize(), (kStorey + kDoorMiddle) / CellSize()};
+    // Chosen by measurement (GPU-009): with 3 a jet moves 12 to 26 % more smoke than with 0, with 8 hardly more than with 3.
+    smoke::gpuSceneSettings().fanJet = {.seenFromMiddle = true, .rimBoost = 3.0f};
     m_solver->step();
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);

@@ -7,6 +7,8 @@
 
 namespace smoke::gpu {
 
+struct CellBox;  // GridKernel.h
+
 /// What one cell of a texture holds. The simulation fields are 32-bit floats, as on the CPU.
 ///   R    one value (pressure, divergence, |vorticity|, density for drawing)
 ///   RG   density and temperature
@@ -42,6 +44,8 @@ public:
     /// numbers on demand, not for the simulation step.
     void upload(const std::vector<float>& host);
     void uploadBytes(const std::vector<std::uint8_t>& host);  // Byte only
+    /// Only the cells of the box; host still has the values of the whole texture.
+    void uploadBytes(const std::vector<std::uint8_t>& host, const CellBox& box);
     void download(std::vector<float>& host) const;
 
     void swap(FieldTexture& other) noexcept;

@@ -1,5 +1,7 @@
 #include "FieldTexture.h"
 
+#include "GridKernel.h"
+
 #include <glad/glad.h>
 
 #include <stdexcept>
@@ -119,16 +121,24 @@ void FieldTexture::upload(const std::vector<float>& host) {
     glBindTexture(GL_TEXTURE_3D, 0);
 }
 
-void FieldTexture::uploadBytes(const std::vector<std::uint8_t>& host) {
+void FieldTexture::uploadBytes(const std::vector<std::uint8_t>& host) { uploadBytes(host, CellBox::all(*this)); }
+
+void FieldTexture::uploadBytes(const std::vector<std::uint8_t>& host, const CellBox& box) {
     if (format_ != CellFormat::Byte || static_cast<long long>(host.size()) != cells())
         throw std::invalid_argument("FieldTexture::uploadBytes: wrong format or number of values");
     const GlFormat gl = glFormatOf(format_);
     GLint alignment = 4;
     glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);  // rows of bytes have no padding
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, sx_);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, sy_);
+    const auto first = static_cast<std::size_t>(box.x) + static_cast<std::size_t>(sx_) *
+                       (static_cast<std::size_t>(box.y) + static_cast<std::size_t>(sy_) * static_cast<std::size_t>(box.z));
     glBindTexture(GL_TEXTURE_3D, texture_);
-    glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, sx_, sy_, sz_, gl.format, gl.type, host.data());
+    glTexSubImage3D(GL_TEXTURE_3D, 0, box.x, box.y, box.z, box.nx, box.ny, box.nz, gl.format, gl.type, host.data() + first);
     glBindTexture(GL_TEXTURE_3D, 0);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 }
 
