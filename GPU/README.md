@@ -329,6 +329,9 @@ vuče 2 m/s). Ali dim je dalje od vatre samo pod plafonom, a mlaz s nagibom 15°
 ventilatore, a dugme `Nagni u dim` isto uradi postojećem. Prvi ventilator ostaje na 10°, jer gura dim kroz vrata kuhinje: s 35° ga u hodnik stigne upola manje. Gdje dima nema, ili je svuda
 jednako gust, ni jak mlaz se ne vidi.
 
+**Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
+kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.
+
 **Vrijeme (D37).** Prozor računa korak svake slike, a `dt` prati vrijeme između slika (najviše 1/15 s, najviše dva koraka), pa brzina dima ne
 zavisi od FPS-a. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju stalni `dt` = 1/15 s.
 **Izgled ipak zavisi od FPS-a (GPU-008):** poslije istih 20 s u zgradi ima 24 % manje dima s `dt` = 1/60 s nego s 1/15 s, a ispod 1/30 s su razlike male. Prijedlog je u odjeljku 11, tačka 8.

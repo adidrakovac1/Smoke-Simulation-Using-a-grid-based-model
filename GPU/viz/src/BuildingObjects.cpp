@@ -93,12 +93,13 @@ BuildingScene::Object* BuildingScene::AddObjectOfKind(Kind kind, const std::stri
         object->fan.spread   = 0.05f;
         object->fan.response = 8.0f;
         object->pitchDegrees = kFanTilt;
+        object->fan.solid    = true;  // its body pushes the smoke when it is dragged, as furniture does (D23)
     }
     ClampToStorey(*object);
     SyncRenderItem(*object);
     m_objects.push_back(std::move(object));
     m_selected = static_cast<int>(m_objects.size()) - 1;
-    if (kind == Kind::Furniture) m_restDirty = true;
+    if (isObstacle(*m_objects.back())) m_restDirty = true;
     return m_objects.back().get();
 }
 
@@ -477,9 +478,10 @@ void BuildingScene::CheckEditing() {
     AimFanAtDoor(last());
     SyncSolverParams();
     expect(p.fanCount == smoke::kMaxFans && std::abs(p.fans[static_cast<std::size_t>(smoke::kMaxFans - 1)].dirZ) > 0.9f, "fans up to the limit, aimed at a door");
-    expect(solid() == cells, "sources and fans are no obstacles");
-    last().fan.solid = true;
-    expect(solid() > cells, "a fan with a solid body is one");
+    expect(solid() > cells, "fans are obstacles");
+    for (auto& o : m_objects) o->fan.solid = false;
+    expect(solid() < cells, "sources and fans without a solid body are none");
+    for (auto& o : m_objects) o->fan.solid = true;
     AddObjectOfKind(Kind::Furniture, house + "wardrobe.obj", "Ormar", {-1.0f, kStorey, 0.0f});
     const std::size_t with = solid();
     last().mode = 2;

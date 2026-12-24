@@ -1519,6 +1519,17 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 
 - **Zaključak:** mlaz je svuda skoro jednako jak, ali je dim pod plafonom: u istočnoj sobi je gustina 1,53 na 2,5 do 3 m, a 0,05 na 1 do 1,5 m. Zadani nagib novog ventilatora je zato 35°.
 - **Prvi ventilator ostaje na 10°:** s 35° je u hodniku poslije 400 koraka 6 395 dima umjesto 13 395.
+- **Kućište kao prepreka** (dodano poslije `c9e049c`): predmet se 2 s vuče brzinom 2 m/s kroz dim uz vatru, `dt` = 1/30 s, po jedno pokretanje. Pomjeren dim u kuhinji:
+
+| Predmet | Ćelija | Pomjeren dim |
+| :--- | ---: | ---: |
+| ventilator, ugašen, samo kućište | 94 | 4 339 |
+| ventilator, mlaz bez kućišta (prije) | 0 | 30 757 |
+| ventilator, mlaz i kućište (sada) | 94 | 30 793 |
+| stolica | 160 | 5 924 |
+| ormar | 2 184 | 14 239 |
+
+  Prije je ugašen ventilator prolazio kroz dim bez ikakvog traga. S kućištem je u hodniku poslije 400 koraka (prvi ventilator, miruje) 11 987 dima umjesto 13 395.
 
 ### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
 
