@@ -1629,3 +1629,20 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
   gustine; gradijent namjerno umanjen za 1 % ne prođe (razlika 3,4e-3 pri gustini 4,98). L1 prema CPU-u je isti kao prije.
 - **Bez prepreka** se ništa ne mijenja, jer tog prolaza ni prije nije bilo.
 - **Nije izmjereno:** put `compute` i PC-2.
+
+### GPU-014: provjetravanje sobe i zbir dima (izgled i tačnost, ne brzina)
+
+- **Dugme `Provjetri sobu`:** 2026-12-25, PC-1, `smoke_gpu_viz`, `dt` 1/30 s, `SMOKE_BUILDING_AIR=1200` (klik poslije 40 s), vatra gori, po jedno pokretanje. Dim u kuhinji: pri kliku 88 603; 20 s poslije 70 691, a bez klika 117 556 (-40 %).
+- **Zbir dima:** zgrada poslije 40 s punjenja, zatim izvori ugašeni, prozori zatvoreni, bez blijedjenja. Zbir gustine otvorenih ćelija prema početku (287 138), po jedno pokretanje, privremeni program (nije sačuvan):
+
+| Slučaj | 5 s | 10 s | 20 s |
+| :--- | ---: | ---: | ---: |
+| bez ventilatora, `dt` 1/30 s | -1,0 % | -1,0 % | -0,3 % |
+| ventilator 6 m/s, `dt` 1/30 s | +1,2 % | +3,6 % | **+8,7 %** |
+| isto, 8 ciklusa pritiska umjesto 1 | +1,0 % | +3,2 % | +8,4 % |
+| isto, `dt` 1/60 s | +3,1 % | +6,5 % | +15,8 % |
+| isto, `dt` 1/15 s | +1,1 % | -0,3 % | -1,7 % |
+| isto, bez pojačanja vrtloga | +6,0 % | +14,4 % | +32,2 % |
+
+- **Zaključak:** ne smije rasti, jer ništa ne dodaje dim. Tačniji pritisak ne pomaže, a više koraka za isto vrijeme pogorša, pa je najvjerovatniji uzrok sama advekcija (semi-Lagrange ne čuva zbir). To nije posebno dokazano.
+  Glavni ulaz je otvoren, pa dio dima može i izaći; stvarni rast zato može biti i veći.

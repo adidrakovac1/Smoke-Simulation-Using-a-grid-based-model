@@ -85,6 +85,7 @@ private:
     void    AimFan(Object& fan, const glm::vec3& at);
     void    AimFanAtDoor(Object& fan);
     void    AimFanAtWindow(Object& fan);
+    void AirRoom();  ///< the button "Provjetri sobu"
     glm::vec3 InFrontOfCamera();
 
     void DemoDrag();
@@ -198,6 +199,7 @@ private:
 
     // Unattended checks
     int  m_frame = 0, m_demoDoor = 0, m_demoDrag = 0, m_demoObject = 0;
+    int                 m_demoAir   = 0;     // SMOKE_BUILDING_AIR
     float     m_demoPixels = 200.0f;
     glm::vec2 m_demoMouse{0.0f};
     bool m_logZones = false;

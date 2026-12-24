@@ -202,6 +202,55 @@ void BuildingScene::AimFanAtDoor(Object& fan) {
     if (best) AimFan(fan, vec(best->centre));
 }
 
+// The room that is looked at, or the one with the first source when the view is of no room: its door and the windows of its
+// storey open, and the first fan goes to the corridor and blows clean air through the door. A fan inside the room only
+// stirs the smoke (GPU-014). The sources stay as they are.
+void BuildingScene::AirRoom() {
+    const auto isRoomDoor = [](const Opening& door) { return std::abs(door.centre.z) > 0.5f && !(door.centre.x == 0.0f && door.centre.z > 0.0f); };
+    glm::vec3 target = GetCamera().GetPosition();
+    const bool inside = std::abs(target.x) < 11.0f && std::abs(target.z) < 8.6f && std::abs(target.z) > 1.4f && target.y < 2.0f * kStorey &&
+                        !(std::abs(target.x) < 3.6f && target.z > 0.0f);  // not the stairs
+    if (!inside)
+        for (const auto& o : m_objects)
+            if (o->Kind() == Kind::Source && o->source.enabled) {
+                target = o->position;
+                break;
+            }
+    const Opening* best = nullptr;
+    float          bestDistance = 1e30f;
+    for (const Opening& door : buildingDoorways()) {
+        const float d = glm::length(glm::vec2(door.centre.x - target.x, door.centre.z - target.z));
+        if (!isRoomDoor(door) || door.storey != storeyOf(target) || door.centre.z * target.z < 0.0f || d >= bestDistance) continue;
+        bestDistance = d;
+        best         = &door;
+    }
+    if (best == nullptr) return;
+    for (std::size_t n = 0; n < m_doorStates.size(); ++n) {
+        const Door& door = buildingDoors()[n];
+        if (door.storey == best->storey && door.closed.lo.x <= best->centre.x && best->centre.x <= door.closed.hi.x &&
+            door.closed.lo.z * best->centre.z > 0.0f)
+            m_doorStates[n].goal = 1.0f;
+    }
+    m_building.windowsOpen[static_cast<std::size_t>(best->storey)] = true;
+    m_fixedDirty = true;
+
+    Object* fan = nullptr;
+    for (auto& o : m_objects)
+        if (o->Kind() == Kind::Fan && fan == nullptr) fan = o.get();
+    if (fan == nullptr) fan = AddObjectOfKind(Kind::Fan, std::string(SMOKE_ASSET_DIR) + "/house/fan.obj", "Ventilator", {});
+    if (fan == nullptr) return;
+    m_moving    = -1;
+    m_dragging  = false;
+    m_restDirty = true;
+    const float side = best->centre.z < 0.0f ? -1.0f : 1.0f;
+    fan->position    = {best->centre.x, kStorey * static_cast<float>(best->storey), 0.2f * side};
+    AimFan(*fan, {best->centre.x, fan->position.y + kFanFace.y, 8.0f * side});  // level, straight through the door
+    fan->fan.enabled = true;
+    fan->fan.radius  = 1.0f;  // the values that were measured
+    fan->fan.speed   = 6.0f;
+    fan->fan.reach   = 6.0f;
+}
+
 void BuildingScene::AimFanAtWindow(Object& fan) {
     const std::vector<Window>& windows = buildingWindows();
     int   best = -1;
@@ -491,6 +540,27 @@ void BuildingScene::CheckEditing() {
     const std::size_t with = solid();
     last().mode = 2;
     expect(solid() < with && m_rest.count(smoke::CellType::Porous) > 0, "porous furniture");
+    const auto windows = m_building.windowsOpen;
+    for (DoorState& door : m_doorStates) door.goal = 0.0f;
+    SetView(3);  // the kitchen
+    Object* fan = nullptr;
+    for (const auto& o : m_objects)
+        if (o->Kind() == Kind::Fan && fan == nullptr) fan = o.get();
+    const glm::vec3 place = fan->position;
+    const float     yaw = fan->yawDegrees, pitch = fan->pitchDegrees;
+    const auto      jet = fan->fan;
+    AirRoom();
+    const auto opened = std::count_if(m_doorStates.begin(), m_doorStates.end(), [](const DoorState& d) { return d.goal == 1.0f; });
+    expect(m_building.windowsOpen[0] && opened == 1 && m_doorStates[0].goal == 1.0f && std::abs(fan->position.x + 7.2f) < 0.01f &&
+               std::abs(std::abs(fan->yawDegrees) - 90.0f) < 1.0f, "airing the kitchen opens its door and windows and moves the fan");
+    fan->position          = place;
+    fan->yawDegrees        = yaw;
+    fan->pitchDegrees      = pitch;
+    fan->fan               = jet;
+    SyncRenderItem(*fan);
+    m_building.windowsOpen = windows;
+    m_fixedDirty           = true;
+    for (DoorState& door : m_doorStates) door.goal = 1.0f;
     while (m_objects.size() > before) RemoveObject(static_cast<int>(m_objects.size()) - 1);
     SyncSolverParams();
     expect(solid() == cells && p.extraSourceCount == 2 && p.fanCount == 2, "everything added is removed again");

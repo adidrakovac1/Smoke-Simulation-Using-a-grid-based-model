@@ -131,6 +131,11 @@ void BuildingScene::DrawBuildingTab() {
     if (ImGui::Checkbox("Prozori u prizemlju otvoreni", &m_building.windowsOpen[0])) m_fixedDirty = true;
     if (ImGui::Checkbox("Prozori na spratu otvoreni", &m_building.windowsOpen[1])) m_fixedDirty = true;
 
+    if (ImGui::Button("Provjetri sobu")) AirRoom();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Soba koju gledas, inace ona s prvim izvorom: otvori vrata i prozore na tom spratu\n"
+                          "i postavi prvi ventilator u hodnik da kroz vrata gura cist zrak. Vatru ne gasi.");
+
     ImGui::SeparatorText("Pogled i mjerenje na prozoru");
     const std::vector<Window>& windows = buildingWindows();
     ImGui::SetNextItemWidth(180.0f);

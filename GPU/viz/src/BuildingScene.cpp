@@ -174,7 +174,7 @@ bool BuildingScene::Setup() {
 //   SMOKE_BUILDING_DOOR=N   at frame N the fire door closes    SMOKE_BUILDING_LOG=1  smoke per zone every 100 frames
 //   SMOKE_BUILDING_FANS=0   every fan off                      SMOKE_BUILDING_SELECT=n  object n is selected
 //   SMOKE_BUILDING_CLOSED=1  every door closed from the start  SMOKE_BUILDING_LEAK=cm   gap around closed doors, 0 = tight
-//   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan
+//   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan   SMOKE_BUILDING_AIR=N   at frame N the room is aired
 //   SMOKE_BUILDING_MEASURE=1  window densities are measured    SMOKE_BUILDING_PANEL=tab the panel is open, e.g. Izvori
 //   SMOKE_BUILDING_DRAG=frame,object,pixels   from that frame object n is dragged to the right, through the same code
 //                                             as the mouse
@@ -207,6 +207,7 @@ void BuildingScene::ReadDemoSettings() {
         m_doorGap   = static_cast<float>(std::atof(leak));
         m_doorsLeak = m_doorGap > 0.0f;
     }
+    if (const char* n = std::getenv("SMOKE_BUILDING_AIR")) m_demoAir = std::max(1, std::atoi(n));
     if (const char* n = std::getenv("SMOKE_BUILDING_DOOR")) m_demoDoor = std::max(1, std::atoi(n));
     m_fixedStep = std::getenv("SMOKE_SCENE_SHOT_FILE") != nullptr;
     // Another time step for the pictures, in seconds: does the smoke depend on it (GPU-008)?
@@ -506,6 +507,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     if (m_demoDrag > 0) DemoDrag();
     else if (m_demoDt <= 0.0f) HandleMouse(input);  // a measurement must not depend on where the mouse is
     if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
+    if (m_demoAir > 0 && m_frame == m_demoAir) AirRoom();
     if (m_demoDoor > 0 && m_frame == m_demoDoor) m_doorStates[0].goal = 0.0f;
     if (m_state.enabled && !m_state.paused) AdvanceFrame(deltaTime);
     if (m_logZones && m_frame % 100 == 0) LogZones();

@@ -338,6 +338,9 @@ jednako gust, ni jak mlaz se ne vidi.
 od sredine. Uz to klizač `Jaci rub` (tab `Ventilatori`, `rimBoost`, 0 do 3, za sve ventilatore) brže ubrzava zrak na rubu, koji je inače dosta sporiji. Sa 3 se pomjeri 12 do 26 % više dima,
 ali on više i kruži: u kuhinji sa zadanim ventilatorom zrak je od 1 do 2 m visine 1,39 umjesto 0,95 m/s. Zato je zadano 0 (GPU-009).
 
+**`Provjetri sobu`** (tab `Zgrada`) uzima sobu koju gledaš, a inače onu s prvim izvorom: otvori njena vrata i prozore na tom spratu, i postavi prvi ventilator u hodnik da kroz vrata gura čist zrak. Vatru ne gasi. Ventilator u
+sobi dim samo miješa. S upaljenom vatrom je 20 s poslije klika u kuhinji 40 % manje dima nego bez klika (GPU-014).
+
 **Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
 kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.
 
@@ -430,6 +433,11 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
 
 8. ~~Stalan `dt` u prozoru zgrade~~ uvedeno: 1/30 s (D39). Ostaje da se na računaru s više od 30 FPS vidi trza li kretanje; ako trza, prelivati gustinu između dva koraka (tačka 4).
+
+9. **Mnogo finija mreža na Windowsu (opcija, nije odlučeno).** Ćelija od 0,05 m, 480x128x384, oko 24 miliona ćelija, 8 puta više nego sada. Pokazala bi šta GPU može, a CPU ne. Računica, nije izmjereno: korak oko 40 ms
+   ako vrijeme raste s brojem ćelija (4,81 ms na RTX 4060 Ti), CPU oko 0,56 s, i oko 2 GB memorije kartice. Protiv: vjerovatno ne bi stizala 30 koraka u sekundi. Prvo sačekati mjerenja za D40.
+10. **Količina dima se ne čuva (opcija, nije odlučeno; GPU-014).** S ugašenim izvorima i jakim ventilatorom dima je poslije 20 s 8,7 % više. Uzrok nije pritisak, nego vjerovatno advekcija, koja uzima vrijednosti iz prethodnog položaja i ne
+   garantuje isti zbir; CPU ima istu formulu. Mogućnosti: navesti kao ograničenje (prijedlog), ili poslije koraka pomnožiti gustinu tako da zbir ostane isti (samo GPU, mijenja rezultat i traži zbir cijelog polja u svakom koraku).
 
 ### Šta treba provjeriti na Windowsu (PC-2)
 
