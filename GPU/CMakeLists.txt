@@ -139,7 +139,7 @@ endif()
 # --- G4: smoke_gpu_viz --------------------------------------------------------------------------------------
 # The scenes of the CPU visualization (Integration/, read only) compiled a second time, against
 # viz/include/smoke/SmokeSolver.h: the same class name and methods, but the work goes to GpuSolver. viz/include comes
-# first in the search path, so it replaces that header and smokeviz/Texture3D.h.
+# first in the search path, so it replaces that header, smokeviz/Texture3D.h and smokeviz/VolumeRaymarchPass.h.
 if(SMOKE_GPU_BUILD_VIZ)
   set(SMOKE_INTEGRATION ${SMOKE_REPO_ROOT}/Integration)
   set(SMOKE_SCENE_SOURCES SmokeScene SmokeVolume SmokeSystem MeshBuild SceneObject HouseScene HouseSceneUI
@@ -160,7 +160,8 @@ if(SMOKE_GPU_BUILD_VIZ)
     ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
     ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
   )
-  target_include_directories(smoke_gpu_viz BEFORE PRIVATE viz/include scenes)
+  # src: the light of the smoke (D34) is computed with GridKernel and FieldTexture.
+  target_include_directories(smoke_gpu_viz BEFORE PRIVATE viz/include scenes src)
   target_include_directories(smoke_gpu_viz PRIVATE ${SMOKE_INTEGRATION}/include)
   target_link_libraries(smoke_gpu_viz PRIVATE smoke_gpu RendererLib)
   target_compile_definitions(smoke_gpu_viz PRIVATE

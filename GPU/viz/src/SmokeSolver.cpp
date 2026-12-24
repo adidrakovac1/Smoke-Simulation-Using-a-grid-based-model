@@ -27,6 +27,7 @@ GpuSceneSettings& gpuSceneSettings() {
 
 void SmokeSolver::step(float dt) {
     GpuSceneSettings& settings = gpuSceneSettings();
+    if (settings.frozen) return;
     gpu_->pressure()      = settings.pressure;
     gpu_->sourceColours() = settings.colours;
     gpu_->sourceShape()   = settings.sourcesAsSpheres ? gpu::SourceShape::Sphere : gpu::SourceShape::Fire;

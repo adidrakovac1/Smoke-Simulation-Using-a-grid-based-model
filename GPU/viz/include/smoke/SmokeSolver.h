@@ -35,11 +35,19 @@ private:
     const gpu::GpuSolver* solver_;
 };
 
+/// How the smoke is drawn (D34). Neither changes the simulation; off = as in the CPU version.
+struct SmokeDrawing {
+    bool halfSize   = true;  ///< the smoke at half the width and height, the scene stays sharp
+    int  lightCells = 1;     ///< light once per cell (1), per 2 x 2 x 2 cells (2), or for every sample of a ray (0)
+};
+
 /// Settings that only the GPU version has, chosen in their own panels (viz/src/main.cpp): the scenes keep their solver
 /// private and know nothing about multigrid (D30) or colours per source (D32). step() reads them.
 struct GpuSceneSettings {
     gpu::PressureSettings pressure;
     gpu::SourceColours    colours;
+    SmokeDrawing          drawing;
+    bool                  frozen = false;  ///< step() does nothing: for measuring the drawing on the same smoke
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

@@ -187,7 +187,7 @@ u [PERF_LOG.md](../docs/plan/PERF_LOG.md), odjeljak 11):
 - **Zgrada:** razlika je velika, ali zbog zidova, a ne broja iteracija (odjeljak 7).
 
 **Pokretanje.** `smoke_gpu_pressure [--scena kutija|kuca|zgrada] [--mreza N] [--ponavljanja N]` ispisuje grešku i vrijeme
-za sve metode. U `smoke_gpu_viz` se metoda bira u prozoru "GPU pritisak", posebno za svaku scenu: kuća i
+za sve metode. U `smoke_gpu_viz` se metoda bira u prozoru "GPU postavke", posebno za svaku scenu: kuća i
 kutija kreću sa SOR-om, zgrada s multigridom i jednim ciklusom. U `GpuSolver` je zadana metoda iz `SmokeParams`, da
 poređenje s CPU-om ostane isto. CPU nema multigrid, pa se on provjerava preko ostatka (`smoke_gpu_check`).
 
@@ -269,7 +269,30 @@ se mijenja u simuliranom vremenu, iste ukupne količine. `Izvori kao kugle` vra�
 **Provjera bez miša:** `SMOKE_BUILDING_EDIT=1` dodaje, mijenja i briše predmete i ispisuje da li je solver to dobio;
 `SMOKE_BUILDING_DRAG=30,2,250` vuče predmet broj 2 istim kodom kao miš. Ostale varijable su na vrhu `ReadDemoSettings`.
 
-## 9. Otvorena pitanja (odlučuje tim)
+## 9. Brže crtanje dima (D34)
+
+Slika se sastoji iz koraka simulacije i crtanja. Unutar zgrade je crtanje bilo sporije od simulacije, pa je ubrzano na dva načina. Oba su
+uključena i mogu se isključiti u prozoru `GPU postavke` (ili `SMOKE_GPU_HALF=0`, `SMOKE_GPU_LIGHT=0`).
+
+- **Pola rezolucije.** Dim se crta u zasebnu sliku s četvrtinom piksela, pa se spoji sa scenom (`viz/shaders/smoke_compose.frag`). Scena
+  i panel ostaju u punoj rezoluciji. Pri spajanju se gleda udaljenost predmeta (joint bilateral upsampling, Kopf i dr. 2007), da se dim ispred
+  stola i dim ispred zida iza njega ne pomiješaju u rub.
+- **Svjetlo po ćeliji.** Prije je svaki uzorak na zraku sam išao prema svjetlu. Sada to jednom uradi `shaders/smoke_light.glsl` za svaku ćeliju, a
+  crtanje čita gotov broj. Isti `GridKernel` kao u simulaciji, pa radi na oba puta.
+
+Vrijeme cijele slike dok simulacija radi (PC-1, medijan 10 ponavljanja; sve u PERF_LOG.md, GPU-004):
+
+| Pogled | Prije | Sada |
+| :--- | ---: | ---: |
+| zgrada, hodnik, dim u boji | 113,1 ms (9 FPS) | 43,8 ms (23 FPS) |
+| zgrada, kuhinja | 78,8 ms (13 FPS) | 33,9 ms (29 FPS) |
+| zgrada, izvana | 35,6 ms (28 FPS) | 30,3 ms (33 FPS) |
+| kuća | 48,8 ms (20 FPS) | 22,2 ms (45 FPS) |
+
+**Ovo nije ubrzanje simulacije.** S prema CPU-u se računa samo iz koraka (`smoke_gpu_compare`). FPS CPU i GPU programa se zato ne smije porediti kao
+dokaz ubrzanja: GPU program sada i crta drugačije.
+
+## 10. Otvorena pitanja (odlučuje tim)
 
 1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
    veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
@@ -278,8 +301,23 @@ se mijenja u simuliranom vremenu, iste ukupne količine. `Izvori kao kugle` vra�
    PERF_LOG.md, odjeljak 1.
 3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
+4. **Rjeđi korak simulacije.** Korak je 1/15 s, pa je za stvarnu brzinu dima dovoljno 15 koraka u sekundi; sada se radi jedan po slici (D17), pa
+   se dim na 30 FPS kreće dvostruko brže od stvarnog. Prijedlog: korak na svaku drugu sliku, a između prelivanje gustine. Za: više FPS. Protiv:
+   dim izgleda sporiji nego sada, mijenja se D17, još jedna tekstura, a slike s korakom i bez njega ne traju isto. S se ne mijenja.
+5. **Ubrzanje samog koraka** (advekcija, pritisak, prenos prepreka). Jedino ovo podiže S. Najviše posla i svaka izmjena traži provjeru prema CPU-u i
+   mjerenje. Prvo izmjeriti po fazama na oba puta, jer se na jačoj grafičkoj usko grlo može promijeniti.
 
-## 10. Struktura foldera
+### Šta treba provjeriti na Windowsu (PC-2)
+
+Put `compute` nikad nije pokrenut: shaderi su samo prevedeni alatom `glslang`, bez greške.
+
+1. `smoke_gpu_check` završi s kodom 0 i ispiše oba puta (`compute` i `fragment`).
+2. `smoke_gpu_compare --put compute` i `--put fragment`: relativna L1 razlika reda 1e-5, kao na PC-1, bez NaN.
+3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; vrata i prozori.
+4. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
+5. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
+
+## 11. Struktura foldera
 
 ```
 GPU/
@@ -291,7 +329,7 @@ GPU/
   apps/gpu_compare/         smoke_gpu_compare (G3)
   apps/gpu_pressure/        smoke_gpu_pressure (G5): greška prema vremenu za rješavače pritiska
   scenes/                   Building: opis zgrade (D31), za sliku i za mjerenja
-  viz/                      smoke_gpu_viz (G4): zamjene za dva headera, crtanje dima u boji (shaders/), main.cpp i
+  viz/                      smoke_gpu_viz (G4): zamjene za tri headera, crtanje dima u boji (shaders/), main.cpp i
                             zgrada: BuildingScene, BuildingObjects (predmeti i miš), BuildingSceneUI (panel)
   metal/                    bilješka zašto se Metal ne koristi (D29)
 ```

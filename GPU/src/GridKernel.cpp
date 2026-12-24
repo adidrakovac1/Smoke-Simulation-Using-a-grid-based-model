@@ -54,6 +54,7 @@ struct ImageFormat {
 
 ImageFormat imageFormatOf(CellFormat f) {
     if (f == CellFormat::RGBA) return {GL_RGBA32F, "rgba32f"};
+    if (f == CellFormat::HalfR) return {GL_R16F, "r16f"};
     if (f == CellFormat::HalfRGBA) return {GL_RGBA16F, "rgba16f"};
     if (f == CellFormat::RG) return {GL_RG32F, "rg32f"};
     return {GL_R32F, "r32f"};

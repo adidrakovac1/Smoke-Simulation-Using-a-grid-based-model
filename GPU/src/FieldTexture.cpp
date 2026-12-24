@@ -19,6 +19,7 @@ GlFormat glFormatOf(CellFormat f) {
     switch (f) {
         case CellFormat::R:    return {GL_R32F, GL_RED, GL_FLOAT};
         case CellFormat::RG:   return {GL_RG32F, GL_RG, GL_FLOAT};
+        case CellFormat::HalfR: return {GL_R16F, GL_RED, GL_FLOAT};
         case CellFormat::HalfRGBA: return {GL_RGBA16F, GL_RGBA, GL_FLOAT};
         case CellFormat::RGBA: return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
         case CellFormat::Byte: break;

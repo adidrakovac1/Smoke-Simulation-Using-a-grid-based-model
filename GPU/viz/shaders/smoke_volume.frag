@@ -1,7 +1,9 @@
 // No #version line: the Renderer's ShaderProgram adds it (GLSL 3.30 to 4.10, from the OpenGL context).
 
 // GPU version of Integration/shaders/volume_raymarch.frag (D32): the same, except that the smoke may have its own colour
-// in every place (u_Tint, smokeColourAt) and that the steps towards the light grow with the distance (lightReaching).
+// in every place (u_Tint, smokeColourAt), that the steps towards the light grow with the distance (lightReaching), and
+// the two faster ways of D34: the light may be read from a 3D texture (u_Light, GPU/shaders/smoke_light.glsl), and the
+// picture may be half as wide and high as the scene (u_HalfSize, put together by smoke_compose.frag).
 //
 // Volume ray marching of the smoke density (Crane, Llamas, Tariq: "Real-Time Simulation and Rendering of 3D
 // Fluids", GPU Gems 3, chapter 30, section 30.3).
@@ -16,7 +18,8 @@
 //   4. output colour and opacity 1 - T; OpenGL blends it over the background.
 
 in vec2 v_Ndc;
-out vec4 FragColor;
+layout(location = 0) out vec4 FragColor;
+layout(location = 1) out float SceneDistance;  // only kept in the picture of half size
 
 uniform sampler3D u_Density;
 uniform sampler3D u_Tint;      // rgb = colour * amount, a = amount (GpuSolver::colourTexture)
@@ -36,6 +39,9 @@ uniform vec3  u_LightColor;
 uniform float u_Jitter;        // 1 = shift the first sample per pixel
 uniform sampler2D u_SceneDepth;   // depth of the opaque scene (decision D13)
 uniform bool  u_UseSceneDepth;
+uniform sampler3D u_Light;     // share of the light that reaches every cell
+uniform bool  u_UseLight;
+uniform bool  u_HalfSize;
 
 const int MAX_STEPS = 512;
 const int MAX_LIGHT_STEPS = 32;
@@ -90,25 +96,40 @@ float lightReaching(vec3 p)
     return exp(-u_Absorption * u_ShadowStrength * opticalDepth);
 }
 
+// Depth of the opaque scene for this pixel. A pixel of half size covers four of the scene: the nearest and the farthest
+// of them are taken in turns, like the squares of a chessboard, so that at an edge smoke_compose.frag finds both.
+float sceneDepth()
+{
+    if (!u_HalfSize) return texture(u_SceneDepth, gl_FragCoord.xy / vec2(textureSize(u_SceneDepth, 0))).r;
+    ivec2 p = ivec2(gl_FragCoord.xy), q = 2 * p, last = textureSize(u_SceneDepth, 0) - 1;
+    float a = texelFetch(u_SceneDepth, min(q, last), 0).r, b = texelFetch(u_SceneDepth, min(q + ivec2(1, 0), last), 0).r;
+    float c = texelFetch(u_SceneDepth, min(q + ivec2(0, 1), last), 0).r, d = texelFetch(u_SceneDepth, min(q + ivec2(1, 1), last), 0).r;
+    return ((p.x + p.y) & 1) == 0 ? min(min(a, b), min(c, d)) : max(max(a, b), max(c, d));
+}
+
 void main()
 {
+    FragColor = vec4(0.0);
+    SceneDistance = 1.0e4;
     vec4 farPoint = u_InvViewProj * vec4(v_Ndc, 1.0, 1.0);
     vec3 rd = normalize(farPoint.xyz / farPoint.w - u_CameraPos);
     vec3 ro = u_CameraPos;
 
     float t0, t1;
-    if (!intersectBox(ro, rd, t0, t1)) discard;
+    // No discard: in the picture of half size SceneDistance must be written for every pixel.
+    bool inBox = intersectBox(ro, rd, t0, t1);
 
     // Opaque objects hide the smoke behind them: read the depth the Renderer wrote for this pixel, turn it back
     // into a world position and cut the ray there. Depth 1.0 means "nothing was drawn here".
     if (u_UseSceneDepth) {
-        float depth = texture(u_SceneDepth, gl_FragCoord.xy / vec2(textureSize(u_SceneDepth, 0))).r;
+        float depth = sceneDepth();
         if (depth < 1.0) {
             vec4 scenePoint = u_InvViewProj * vec4(v_Ndc, depth * 2.0 - 1.0, 1.0);
-            t1 = min(t1, dot(scenePoint.xyz / scenePoint.w - ro, rd));
-            if (t1 <= t0) discard;   // the object is in front of the box
+            SceneDistance = dot(scenePoint.xyz / scenePoint.w - ro, rd);
+            t1 = min(t1, SceneDistance);
         }
     }
+    if (!inBox || t1 <= t0) return;  // beside the box, or an object is in front of it
 
     float ds = (t1 - t0) / float(u_Steps);
     // A different sub-step offset for neighbouring pixels turns visible "rings" into fine noise.
@@ -125,7 +146,7 @@ void main()
         float rho = densityAt(uvw);
         if (rho > 1e-4) {
             float a = 1.0 - exp(-u_Absorption * rho * ds);
-            vec3 radiance = smokeColourAt(uvw, rho) * (vec3(u_Ambient) + u_LightColor * lightReaching(p));
+            vec3 radiance = smokeColourAt(uvw, rho) * (vec3(u_Ambient) + u_LightColor * (u_UseLight ? texture(u_Light, uvw).r : lightReaching(p)));
             colour += transmittance * a * radiance;
             transmittance *= 1.0 - a;
             if (transmittance < 0.01) break;   // nothing behind this point is visible any more

@@ -6,7 +6,8 @@
 //
 // The Smoke button of the menu opens the panel of the scene, as in the CPU version, and with it the GPU windows:
 //
-// The window "GPU pritisak" chooses the pressure solver (multigrid, D30, or the one from the scene's own panel).
+// The window "GPU postavke" chooses the pressure solver (multigrid, D30, or the one from the scene's own panel) and how
+// the smoke is drawn (D34).
 //
 // The window "Izvori i boje dima": own colour for the smoke of every source, and the shape of the sources (D32). The building has them in its own panel.
 //
@@ -15,6 +16,8 @@
 //   [SMOKE_GPU_PRESSURE=scena|multigrid]  (the same start for every scene)
 //   [SMOKE_GPU_CYCLES=2]                  (V-cycles per step)
 //   [SMOKE_GPU_COLOURS=1]                 (every source its own colour)
+//   [SMOKE_GPU_HALF=0|1] [SMOKE_GPU_LIGHT=0|1|2]   (SmokeDrawing)
+//   [SMOKE_GPU_MEASURE=rounds]            (then times the ways of drawing, see measureDrawing)
 // draws that many frames, saves a picture of the window, prints the mean frame time and exits.
 
 #include "BuildingScene.h"
@@ -34,6 +37,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -41,10 +45,12 @@
 
 namespace {
 
-void drawPressurePanel(smoke::gpu::PressureSettings& s) {
+void drawGpuPanel(smoke::GpuSceneSettings& all) {
+    smoke::gpu::PressureSettings& s = all.pressure;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - 100.0f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 1.0f));
-    ImGui::Begin("GPU pritisak", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::Begin("GPU postavke", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::SeparatorText("Pritisak");
     int method = s.method == smoke::gpu::PressureMethod::Multigrid ? 1 : 0;
     ImGui::RadioButton("Multigrid", &method, 1);
     ImGui::SameLine();
@@ -54,6 +60,11 @@ void drawPressurePanel(smoke::gpu::PressureSettings& s) {
         ImGui::SetNextItemWidth(160.0f);
         ImGui::SliderInt("V-ciklusa po koraku", &s.cycles, 1, 6);
     }
+    ImGui::SeparatorText("Crtanje dima (ne mijenja simulaciju)");
+    ImGui::Checkbox("Pola rezolucije", &all.drawing.halfSize);
+    ImGui::SameLine();
+    bool light = all.drawing.lightCells > 0;
+    if (ImGui::Checkbox("Svjetlo po celiji", &light)) all.drawing.lightCells = light ? smoke::SmokeDrawing{}.lightCells : 0;
     ImGui::End();
 }
 
@@ -93,13 +104,53 @@ public:
         SceneType::OnGlobalSmokeUI(visible);  // its "Jedan korak" makes a step too
         settings_ = smoke::gpuSceneSettings();
         if (!visible) return;
-        drawPressurePanel(settings_.pressure);
+        drawGpuPanel(settings_);
         if constexpr (!std::is_same_v<SceneType, BuildingScene>) drawColourPanel(settings_);
     }
+
+    smoke::GpuSceneSettings& settings() { return settings_; }
 
 private:
     smoke::GpuSceneSettings settings_;
 };
+
+/// Milliseconds per frame of every way of drawing, on the smoke as it is now. With "frozen" the simulation stands still, so
+/// the difference is the drawing alone; otherwise every frame has its step, as in ordinary use. Every round goes through all
+/// ways, so slow changes of the machine hit them equally. glFinish: the frame is over only when the GPU is.
+void measureDrawing(Application& app, Scene& scene, smoke::GpuSceneSettings& settings, int rounds, const std::string& picture) {
+    struct Way {
+        const char*         name;
+        smoke::SmokeDrawing how;
+    };
+    const Way ways[] = {{"base", {false, 0}},       {"half", {true, 0}},       {"light1", {false, 1}}, {"light2", {false, 2}},
+                        {"half_light1", {true, 1}}, {"half_light2", {true, 2}}};
+    const auto frame = [&] {
+        const auto start = std::chrono::steady_clock::now();
+        app.Update(scene);
+        glFinish();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    for (const bool frozen : {true, false}) {
+        settings.frozen = frozen;
+        std::vector<std::vector<double>> times(std::size(ways));
+        for (int round = -1; round < rounds; ++round)  // -1: warm-up
+            for (std::size_t w = 0; w < std::size(ways); ++w) {
+                settings.drawing = ways[w].how;
+                frame();  // the first frame after a change allocates, and shows the previous picture
+                frame();
+                const double ms = frame();
+                if (round >= 0) times[w].push_back(ms);
+                else if (frozen) smokeviz::SaveWindowPng(picture + "." + ways[w].name + ".png");
+            }
+        for (std::size_t w = 0; w < std::size(ways); ++w) {
+            std::vector<double>& t = times[w];
+            std::sort(t.begin(), t.end());
+            const std::size_t n = t.size();
+            spdlog::info("[measure] {},{},{:.3f},{:.3f},{:.3f}", frozen ? "frozen" : "running", ways[w].name,
+                         0.5 * (t[(n - 1) / 2] + t[n / 2]), t.front(), t.back());
+        }
+    }
+}
 
 int run() {
     namespace fs = std::filesystem;
@@ -130,15 +181,19 @@ int run() {
             std::string(pressure) == "scena" ? PressureMethod::FromParams : PressureMethod::Multigrid;
     if (const char* cycles = std::getenv("SMOKE_GPU_CYCLES")) 
         relaxation.pressure.cycles = multigrid.pressure.cycles = std::max(1, std::atoi(cycles));
+    if (const char* half = std::getenv("SMOKE_GPU_HALF")) relaxation.drawing.halfSize = multigrid.drawing.halfSize = std::atoi(half) != 0;
+    if (const char* light = std::getenv("SMOKE_GPU_LIGHT"))
+        relaxation.drawing.lightCells = multigrid.drawing.lightCells = std::clamp(std::atoi(light), 0, 2);
     WithGpuPanels<smokeviz::HouseScene> house(relaxation);
     WithGpuPanels<smokeviz::SmokeScene> box(relaxation);
     std::vector<Scene*>  scenes;
-    if (house.Setup()) scenes.push_back(&house);
+    std::vector<smoke::GpuSceneSettings*> settings;  // of scenes[n]
+    if (house.Setup()) { scenes.push_back(&house); settings.push_back(&house.settings()); }
     else spdlog::error("[smoke_gpu_viz] HouseScene::Setup() failed");
-    if (box.Setup()) scenes.push_back(&box);
+    if (box.Setup()) { scenes.push_back(&box); settings.push_back(&box.settings()); }
     else spdlog::error("[smoke_gpu_viz] SmokeScene::Setup() failed");
     WithGpuPanels<BuildingScene> building(multigrid);
-    if (building.Setup()) scenes.push_back(&building);
+    if (building.Setup()) { scenes.push_back(&building); settings.push_back(&building.settings()); }
     else spdlog::error("[smoke_gpu_viz] BuildingScene::Setup() failed");
     if (scenes.empty()) return 1;
 
@@ -160,6 +215,8 @@ int run() {
         spdlog::error("[smoke_gpu_viz] could not save {}", shotFile);
         return 1;
     }
+    if (const char* rounds = std::getenv("SMOKE_GPU_MEASURE"))
+        measureDrawing(app, *scenes[index], *settings[index], std::max(10, std::atoi(rounds)), shotFile);
     return 0;
 }
 

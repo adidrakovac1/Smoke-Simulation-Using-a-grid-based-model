@@ -1339,3 +1339,32 @@ Ponoviti: `GPU/build/smoke_gpu_pressure --mreza 128` i `--scena kuca`.
   se zrak prema svjetlu prekine čim ostane manje od 0,1% svjetla, i 79,4 ms kad se uz to boja crta iz 16-bitne teksture. Zadnji
   broj je iz scene poslije D33, pa nije čisto poređenje.
 - **Nije izmjereno:** put `compute`, PC-2, cijena boja po protokolu.
+
+### GPU-004: dim u pola rezolucije i svjetlo jednom po ćeliji (D34): ZADRŽATI
+
+Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacije i ne ulazi u S prema CPU-u.
+
+- **Hipoteza 1:** cijena crtanja raste s brojem piksela, pa četvrtina piksela treba smanjiti crtanje dima do 4 puta.
+- **Hipoteza 2:** susjedni zraci računaju skoro isto svjetlo; jednom po ćeliji je dovoljno.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, prozor 2560x1440, `SMOKE_GPU_MEASURE=10`: poslije 400 slika
+  svi načini se smjenjuju u 10 krugova (jedan krug zagrijavanja), na kraju slike `glFinish`. "Stoji" = simulacija zamrznuta, svi crtaju isti
+  dim; "radi" = uz korak simulacije, kao u upotrebi. Vrijeme je cijela slika (scena, dim, panel), medijan u ms.
+
+| Pogled | Staro | Pola rez. | Svjetlo | Oboje | S (oboje) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Hodnik, dim u boji, stoji | 85,0 | 28,1 | 46,1 | 17,2 | 4,94 |
+| Kuhinja (`Pozar`), stoji | 62,5 | 21,6 | 29,5 | 12,7 | 4,92 |
+| Stepenište, stoji | 22,0 | 10,5 | 22,7 | 11,1 | 1,99 |
+| Izvana, stoji | 14,4 | 9,9 | 12,7 | 9,0 | 1,60 |
+| Kuća, stoji | 31,8 | 13,8 | 24,4 | 11,6 | 2,73 |
+| Hodnik, dim u boji, radi | 113,1 | 54,0 | 73,6 | 43,8 | 2,58 |
+| Kuhinja (`Pozar`), radi | 78,8 | 42,6 | 49,3 | 33,9 | 2,32 |
+| Stepenište, radi | 46,5 | 33,2 | 44,3 | 32,5 | 1,43 |
+| Izvana, radi | 35,6 | 30,9 | 34,1 | 30,3 | 1,18 |
+| Kuća, radi | 48,8 | 26,3 | 36,2 | 22,2 | 2,20 |
+
+- **Slika:** razlika prema starom crtanju je u svim pogledima najviše 40 od 255, a manje od 0,01% piksela se razlikuje za više od 16.
+- **Nije pomoglo:** svjetlo na mreži 2x2x2 ćelije je jednako brzo kao po ćeliji (razlika unutar šuma), pa ostaje tačnije. Na stepeništu, gdje je dima
+  malo, svjetlo po ćeliji ne ubrzava ništa. U sceni s kutijom (64³) slika traje oko 10 ms i razlika se ne vidi.
+- Poslije ovoga je najveći dio slike sam korak simulacije.
+- **Nije izmjereno:** put `compute`, PC-2, veća mreža zgrade (360x96x288).

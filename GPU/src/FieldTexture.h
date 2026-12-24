@@ -11,9 +11,9 @@ namespace smoke::gpu {
 ///   R    one value (pressure, divergence, |vorticity|, density for drawing)
 ///   RG   density and temperature
 ///   RGBA velocity u, v, w (a is unused: three-channel textures cannot be written by shaders); colour of the smoke
-///   HalfRGBA the same in 16-bit floats: only for drawing, where the GPU filters it much faster
+///   HalfR, HalfRGBA one and four values in 16-bit floats: only for drawing, where the GPU filters it much faster
 ///   Byte one unsigned byte (cell types); read-only for the shaders (usampler3D)
-enum class CellFormat { R, RG, RGBA, HalfRGBA, Byte };
+enum class CellFormat { R, RG, RGBA, HalfR, HalfRGBA, Byte };
 
 /// Values per cell in host memory.
 int channelsOf(CellFormat format);
