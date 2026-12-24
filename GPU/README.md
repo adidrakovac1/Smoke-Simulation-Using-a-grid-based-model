@@ -334,14 +334,14 @@ jednako gust, ni jak mlaz se ne vidi.
 
 **Širok mlaz (D38, `smokegpu/FanJet.h`, samo prozor zgrade).** CPU pravilo gleda zaklon od odgovarajuće tačke lica ventilatora; uz zid je ona kod velikog radijusa u samom zidu, pa dio mlaza ne duva. Ovdje se gleda
 od sredine. Uz to klizač `Jaci rub` (tab `Ventilatori`, `rimBoost`, 0 do 3, za sve ventilatore) brže ubrzava zrak na rubu, koji je inače dosta sporiji. Sa 3 se pomjeri 12 do 26 % više dima,
-ali on više i kruži: u kuhinji sa zadanim ventilatorom zrak je od 1 do 2 m visine 0,49 umjesto 0,34 m/s. Zato je zadano 0 (GPU-009).
+ali on više i kruži: u kuhinji sa zadanim ventilatorom zrak je od 1 do 2 m visine 1,39 umjesto 0,95 m/s. Zato je zadano 0 (GPU-009).
 
 **Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
 kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.
 
 **Vrijeme (D37).** Prozor računa korak svake slike, a `dt` prati vrijeme između slika (najviše 1/15 s, najviše dva koraka), pa brzina dima ne
 zavisi od FPS-a. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju stalni `dt` = 1/15 s.
-**Izgled ipak zavisi od FPS-a (GPU-008):** poslije istih 20 s u zgradi ima 24 % manje dima s `dt` = 1/60 s nego s 1/15 s, a ispod 1/30 s su razlike male. Prijedlog je u odjeljku 11, tačka 8.
+**Izgled ipak zavisi od FPS-a (GPU-008):** poslije istih 20 s u zgradi ima 24 % manje dima s `dt` = 1/60 s nego s 1/15 s, a ispod 1/30 s su razlike manje (još 10 %). Prijedlog je u odjeljku 11, tačka 8.
 
 **Boje dima.** `Svaki izvor svoja boja` daje svakom izvoru boju koja se bira u panelu. Uz gustinu se nosi još jedno polje (boja puta
 količina, i količina) istom advekcijom, pa se boje miješaju prema količini dima. Dim ispušten dok su boje isključene crta se
@@ -408,7 +408,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
    nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
-3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). Popraviti i CPU ili navesti kao ograničenje? D30 i D32 mijenjaju rezultat, pa oba traže potvrdu tima. CPU i dalje gubi dim uz zidove, pa se u scenama s
+3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32). Popraviti i CPU ili navesti kao ograničenje? Prijedlog: ograničenje, jer se CPU dio ne mijenja do bodovanja (D28). **D30 i D32 mijenjaju rezultat; Adi ih je potvrdio 2026-12-25**, čeka se Erminova riječ u PR-u #22. CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
 4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa po jednim korakom po slici i kraćim `dt` (odjeljak "Vrijeme"). Za više
    FPS bi mogla računati korak na svaku drugu sliku, a između prelivati gustinu. Protiv: još jedna tekstura, a slike s korakom i bez njega
@@ -439,7 +439,8 @@ Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Ostaje: miš, 
 3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; svih 13 vrata, procjep, prozori i pogled odozgo.
 4. Oba puta na istoj kartici: `smoke_gpu_compare --scena zgrada --koraci 200 --samo gpu --put compute`, pa `--put fragment`.
 5. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
-6. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`, sa `--samo gpu` i `--samo cpu`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
+6. **Ponoviti poslije D38:** `smoke_gpu_compare --scena zgrada --koraci 60`, pa `--prepreke cijele` (stari način) i `--prepreke dio`. Prije D38 je `setObstacles` trajao 11 do 14 ms.
+7. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`, sa `--samo gpu` i `--samo cpu`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
 
 ## 12. Struktura foldera
 

@@ -1543,18 +1543,19 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 | istočna soba, od izvora | 0,5 m | 11 389 | 11 164 | 12 023 | 12 876 | nije izmjereno |
 
   Sama popravka zaklona vidi se samo u uglu s radijusom 1,5 m (+13 %); drugdje je razlika do 5 % u oba smjera. Dnevna soba nije izmjerena, serija je prekinuta.
-- **Kruženje dima (2026-12-25):** kuhinja od početka, vatra i ventilator iza nje, dt 1/30, poslije 20 s, po jedno pokretanje. Vrtnja je zbir momenta brzine oko sredine sobe podijeljen najvećim mogućim (0 = nema kruženja, 1 = sve u istom smjeru).
-  „Sada“ je zaklon od sredine i `rimBoost` 3.
+- **Kruženje dima (2026-12-25):** kuhinja od početka, vatra i zadani ventilator iza nje (6 m/s, nagib 10°), `dt` 1/30 s, poslije 20 s, po jedno pokretanje. Vrtnja je zbir momenta brzine oko sredine sobe podijeljen najvećim
+  mogućim (0 = nema kruženja, 1 = sve u istom smjeru).
 
-| Ventilator | Vrtnja 0 do 1 m | Vrtnja 1 do 2 m | Brzina zraka 1 do 2 m, m/s |
-| :--- | ---: | ---: | ---: |
-| isključen | 0,01 | 0,02 | 0,15 |
-| zadani (0,3 m), staro | 0,13 | 0,31 | 0,34 |
-| zadani (0,3 m), sada | 0,30 | 0,37 | 0,49 |
-| radijus 1,0 m, staro | 0,53 | 0,70 | 1,38 |
-| radijus 1,0 m, sada | 0,69 | 0,76 | 1,71 |
+| Ventilator | Vrtnja 1 do 2 m | Brzina zraka 1 do 2 m, m/s |
+| :--- | ---: | ---: |
+| isključen | 0,02 | 0,15 |
+| radijus 0,5 m (zadano), `rimBoost` 0 | 0,32 | 0,95 |
+| radijus 0,5 m (zadano), `rimBoost` 3 | 0,39 | 1,39 |
+| radijus 1,0 m, `rimBoost` 0 | 0,81 | 2,96 |
+| radijus 1,0 m, `rimBoost` 3 | 0,77 | 3,62 |
 
-  Zato `rimBoost` nije više stalno 3, nego klizač `Jaci rub` u prozoru zgrade, zadano 0.
+  Kruženje pravi ventilator, a jači rub mu ubrza zrak. Zato `rimBoost` nije stalno 3, nego klizač `Jaci rub` u prozoru zgrade, zadano 0. Popravka zaklona ovdje ne mijenja ništa.
+- **Predmet kroz dim (2026-12-25):** isto stanje, predmet se 2 s vuče 2 m/s dok ventilator radi. Promijenjen dim ispod 1 m i iznad 2 m: stol 40 % i 7 %, ormar 53 % i 20 %. Stari i novi `setObstacles` (D38) daju iste brojeve.
 
 ### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
 
