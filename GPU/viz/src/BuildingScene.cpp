@@ -208,6 +208,7 @@ void BuildingScene::ReadDemoSettings() {
         m_doorsLeak = m_doorGap > 0.0f;
     }
     if (const char* n = std::getenv("SMOKE_BUILDING_DOOR")) m_demoDoor = std::max(1, std::atoi(n));
+    m_fixedStep = std::getenv("SMOKE_SCENE_SHOT_FILE") != nullptr;
     m_logZones = std::getenv("SMOKE_BUILDING_LOG") != nullptr;
 }
 
@@ -339,9 +340,10 @@ void BuildingScene::PlaceDefaultLayout() {
     for (std::size_t n = 0; n < buildingSources().size(); ++n) {
         const SourcePlace& from = buildingSources()[n];
         if (Object* o = AddObjectOfKind(Kind::Source, house + "source_marker.obj", names[n], vec(from.centre))) {
+            // Not the heat of scenes/Building.cpp (up to 40/s, kept for the measuring programs): with it buoyancy beats
+            // every fan. The heat of the CPU house, 10/s, is the default of SourceSettings.
             o->source.radius          = from.radius;
             o->source.densityRate     = from.density;
-            o->source.temperatureRate = from.temperature;
             o->source.softEdge        = kSourceSoftEdge;
             o->source.enabled         = m_building.sources[n];
             SyncRenderItem(*o);
@@ -349,9 +351,7 @@ void BuildingScene::PlaceDefaultLayout() {
     }
     for (const FanPlace& from : buildingFans())
         if (Object* o = AddObjectOfKind(Kind::Fan, house + "fan.obj", "Ventilator", vec(from.face) - kFanFace)) {
-            o->fan.radius = from.radius;
-            o->fan.reach  = from.reach;
-            o->fan.speed  = from.speed;
+            o->fan.reach = from.reach;
             // The first one stands behind the fire and blows at the door of the kitchen: measured (400 steps), it brings
             // the smoke into the corridor and upstairs sooner. In the corridor (scenes/Building.cpp, kept for the
             // measuring programs) its jet passes under the smoke, which is at the ceiling, and changes almost nothing.
@@ -473,6 +473,17 @@ void BuildingScene::Step() {
     if (m_measureWindow && m_solver->stepCount() % 10 == 0) MeasureWindow();
 }
 
+void BuildingScene::AdvanceFrame(float deltaTime) {
+    if (m_fixedStep) return Step();
+    constexpr float longest = 1.0f / 15.0f;  // the step of buildingParams
+    m_frameTime += 0.1f * (std::clamp(deltaTime, 0.001f, 0.2f) - m_frameTime);
+    const float time  = m_timeSpeed * m_frameTime;
+    // At most two steps: when the computer cannot follow, the smoke slows down instead of the picture.
+    const int   steps = time > longest ? 2 : 1;
+    m_solver->params().dt = std::min(time / static_cast<float>(steps), longest);
+    for (int n = 0; n < steps; ++n) Step();
+}
+
 void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     if (m_screenshotCountdown > 0 && --m_screenshotCountdown == 0) {
         const std::string file = "building_screenshot_" + std::to_string(m_screenshotIndex++) + ".png";
@@ -485,7 +496,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     else HandleMouse(input);
     if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
     if (m_demoDoor > 0 && m_frame == m_demoDoor) m_doorStates[0].goal = 0.0f;
-    if (m_state.enabled && !m_state.paused) Step();
+    if (m_state.enabled && !m_state.paused) AdvanceFrame(deltaTime);
     if (m_logZones && m_frame % 100 == 0) LogZones();
 
     // The light of the fire: the first source.
@@ -544,8 +555,8 @@ void BuildingScene::LogZones() const {
                 double& zone = !in ? outside : y > kStorey ? upper : z > -1.2f && z < 1.2f ? corridor : x < -3.5f && z < 0.0f ? fire : ground;
                 zone += v.origin[i + v.strideJ * j + v.strideK * k];
             }
-    spdlog::info("[BuildingScene] frame {}: burning room {:.0f}, corridor {:.0f}, rest of the ground floor {:.0f}, upper floor {:.0f}, outside {:.0f}; "
-                 "door {:.2f}, obstacles {:.1f} ms", m_frame, fire, corridor, ground, upper, outside, m_doorStates[0].open, m_obstacleMs);
+    spdlog::info("[BuildingScene] frame {}, step {}: burning room {:.0f}, corridor {:.0f}, rest of the ground floor {:.0f}, upper floor {:.0f}, outside {:.0f}; "
+                 "door {:.2f}, obstacles {:.1f} ms", m_frame, m_solver->stepCount(), fire, corridor, ground, upper, outside, m_doorStates[0].open, m_obstacleMs);
     if (m_measureWindow)
         spdlog::info("[BuildingScene] window {}: room {:.4f}, opening {:.4f}, outside {:.4f}", m_window, m_reading.inside, m_reading.opening, m_reading.outside);
 }

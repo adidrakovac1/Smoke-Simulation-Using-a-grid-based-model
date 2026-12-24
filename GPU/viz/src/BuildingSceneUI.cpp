@@ -76,6 +76,7 @@ void BuildingScene::DrawPanel() {
         tab("Namjestaj", [&] { DrawFurnitureTab(); });
         tab("Simulacija", [&] {
             smokeviz::DrawSimulationParams(m_solver->params());
+            ImGui::TextDisabled("dt se racuna iz brzine vremena (tab Izvori).");
             ImGui::SliderFloat("Blijedjenje (1/s)", &m_fadeRate, 0.0f, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextDisabled("Blijedi kad je prozor otvoren i svi izvori ugaseni.");
             ImGui::Text("Prepreke: %.1f ms pri zadnjoj promjeni", m_obstacleMs);
@@ -232,7 +233,16 @@ void BuildingScene::DrawFurnitureTab() {
     if (ImGui::IsItemDeactivatedAfterEdit()) m_restDirty = true;
 }
 
+// One time for the whole scene: sources, air and fans.
+void BuildingScene::DrawSpeed() {
+    ImGui::SliderFloat("Brzina vremena", &m_timeSpeed, 0.1f, 3.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+    if (ImGui::SmallButton("Stvarna brzina (1x)")) m_timeSpeed = 1.0f;
+    ImGui::TextDisabled("Isto za izvore, zrak i ventilatore; ne zavisi od FPS.");
+}
+
 void BuildingScene::DrawSourcesTab() {
+    DrawSpeed();
+    ImGui::Separator();
     const int count = CountKind(Kind::Source);
     ImGui::Text("Izvora: %d / %d", count, smoke::kMaxSources);
     ImGui::SameLine();

@@ -282,6 +282,7 @@ i `BuildingSceneUI.cpp`; klase `SceneObject`, `MousePicker` i dijelovi panela se
 | Otvori panel | dugme `Smoke` u gornjem meniju |
 | Odaberi i pomjeri | lijevi klik i vuci; kroz namještaj koji se vuče dim ne prolazi, nego ga gura (D23) |
 | Okreni, ukloni, odustani | `R`, `Delete`, `Esc` |
+| `Brzina vremena` (0,1x do 3x, zadano 1x = stvarno vrijeme): zajednička za izvore, zrak i ventilatore | tab `Izvori` |
 | Dodaj izvor (do 8), ventilator (do 8), namještaj, vlastiti `.obj` | tabovi `Izvori`, `Ventilatori`, `Namjestaj`; novo ide ispred kamere |
 | Prebaci na drugi sprat | odaberi predmet, pa `Sprat` na dnu panela |
 | Pogledaj prostoriju | dugme u dijelu `Prostorije` (svaka soba, hodnik i stepenište na oba sprata), ili `Page Up` / `Page Down` (na Macu `fn` + strelice) |
@@ -298,7 +299,15 @@ pod plafonom. Dim u hodniku (zbir gustine, po jedno pokretanje):
 | ugašen (i drugi) | 593 | 19 007 | 0 |
 | u hodniku, vodoravno | 415 | 17 097 | 0 |
 | u hodniku, nagnut 20° gore | 337 | 18 033 | 0 |
-| u kuhinji iza vatre, prema vratima (sada zadano) | 4 737 | 23 880 | 275 |
+| u kuhinji iza vatre, prema vratima (sada zadano mjesto) | 4 737 | 23 880 | 275 |
+
+**Zadano u prozoru (D37, 2026-12-24).** Izvori griju 10/s kao u CPU kući (u `scenes/Building.cpp`, za mjerne programe, ostaje do 40/s);
+poluprečnik i gustina su isti kao tamo. Ventilator: 6 m/s, poluprečnik 0,5 m, širenje 0,05, odziv 8/s, nagib 15° (prvi 10°). Razlog: uz 40/s uzgon nadjača mlaz od
+3 m/s, na CPU-u isto kao na GPU-u. Pomak težišta dima niz mlaz poslije 60 koraka (kuhinja, ventilator 1,3 m od vatre, po jedno pokretanje, 40/s):
+0,50 m na CPU-u i 0,52 m na GPU-u s mlazom od 3 m/s, 2,39 m s novim (bez nagiba). Tabela iznad je sa starim vrijednostima.
+
+**Vrijeme (D37).** Prozor računa korak svake slike, a `dt` prati vrijeme između slika (najviše 1/15 s, najviše dva koraka), pa brzina dima ne
+zavisi od FPS-a. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju stalni `dt` = 1/15 s.
 
 **Boje dima.** `Svaki izvor svoja boja` daje svakom izvoru boju koja se bira u panelu. Uz gustinu se nosi još jedno polje (boja puta
 količina, i količina) istom advekcijom, pa se boje miješaju prema količini dima. Dim ispušten dok su boje isključene crta se
@@ -368,9 +377,9 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    PERF_LOG.md, odjeljak 1.
 3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
-4. **Rjeđi korak simulacije.** Korak je 1/15 s, pa je za stvarnu brzinu dima dovoljno 15 koraka u sekundi; sada se radi jedan po slici (D17), pa
-   se dim na 30 FPS kreće dvostruko brže od stvarnog. Prijedlog: korak na svaku drugu sliku, a između prelivanje gustine. Za: više FPS. Protiv:
-   dim izgleda sporiji nego sada, mijenja se D17, još jedna tekstura, a slike s korakom i bez njega ne traju isto. S se ne mijenja.
+4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa po jednim korakom po slici i kraćim `dt` (odjeljak "Vrijeme"). Za više
+   FPS bi mogla računati korak na svaku drugu sliku, a između prelivati gustinu. Protiv: još jedna tekstura, a slike s korakom i bez njega
+   ne traju isto. S se ne mijenja.
 5. **Ubrzanje samog koraka** (advekcija, pritisak, prenos prepreka). Jedino ovo podiže S. Najviše posla i svaka izmjena traži provjeru prema CPU-u i
    mjerenje. Prvo izmjeriti po fazama na oba puta, jer se na jačoj grafičkoj usko grlo može promijeniti.
 

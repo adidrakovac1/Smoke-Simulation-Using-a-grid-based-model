@@ -98,6 +98,7 @@ private:
     bool  DoorsWaiting() const;  ///< a door is not yet where it should be
     void  SyncSolverParams();
     void  Step();
+    void  AdvanceFrame(float deltaTime);  ///< the simulated time of this picture
     void  Reset();
     void  MeasureWindow();
     void  LogZones() const;
@@ -113,6 +114,7 @@ private:
     void DrawDoors();
     void DrawFurnitureTab();
     void DrawSourcesTab();
+    void DrawSpeed();
     void DrawFansTab();
     void DrawSelected();
     void DrawNewPlace();
@@ -130,6 +132,10 @@ private:
     bool                m_fixedDirty = true, m_restDirty = true, m_inMotion = false;
     double              m_obstacleMs = 0.0;
     float               m_porousDrag = 20.0f, m_porousFilter = 0.0f;
+    // Simulated seconds per real second. Every picture makes a step, and dt follows the time between pictures, so the smoke
+    // moves smoothly and equally fast at every frame rate. Unattended runs keep the fixed dt of buildingParams.
+    float               m_timeSpeed = 1.0f, m_frameTime = 1.0f / 30.0f;  // m_frameTime: seconds, smoothed
+    bool                m_fixedStep = false;
 
     std::vector<std::unique_ptr<Object>> m_objects;    // furniture, sources and fans
     std::vector<std::size_t>             m_freeItems;  // RenderItem slots of removed objects, reused
