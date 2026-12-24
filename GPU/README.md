@@ -80,6 +80,19 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
 (L1 oko 0,45). SOR ovdje radi po CPU pravilu (`--sor cpu`, zadano), jer GPU inače preskače ćelije zida (D32). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
 
+**S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-005):
+
+| Mreža | Ćelija | S, Jacobi | S, SOR | S, prepreke i ventilator |
+| :--- | ---: | ---: | ---: | ---: |
+| 32³ | 0,03 mil. | 0,69 | 0,33 | 0,30 |
+| 64³ | 0,26 mil. | 1,12 | 0,91 | 0,73 |
+| 96³ | 0,88 mil. | 1,69 | 1,63 | 1,56 |
+| 128³ | 2,10 mil. | 1,58 | 1,62 | 1,51 |
+| 192³ | 7,08 mil. | 1,20 | 1,84 | 1,61 |
+| zgrada | 2,95 mil. | – | – | **1,73** |
+
+GPU se na ovom računaru isplati od 96³. Da CPU na Macu koristi niti, treba `libomp`: iste tri `-DOpenMP_...` opcije iz glavnog `README.md` dodaju se uz `cmake -S GPU`.
+
 ## 3. Dva puta: compute i fragment (D29)
 
 macOS podržava OpenGL samo do verzije 4.1, a compute shaderi traže 4.3. Zato se ista formula može pokrenuti na
@@ -203,9 +216,8 @@ Scena samo za GPU verziju: požar u kuhinji u prizemlju. `smoke_gpu_viz` kreće 
   i prepreke, pa ista scena radi i na CPU-u: `smoke_gpu_compare --scena zgrada`.
 - Vrata su do plafona, kao u kući (D23). S nadvratnikom na 2,2 m dim nije izašao iz sobe.
 
-**GPU prema CPU-u** (PC-1, 60 koraka, SOR sa 6 iteracija; CPU s **jednom niti**, jer AppleClang ovdje nema OpenMP; jedno
-pokretanje, nije po protokolu): medijan koraka 275,4 ms na CPU-u i 29,4 ms na GPU-u, S = 9,36. Prema CPU-u sa svim nitima
-nije mjereno.
+**GPU prema CPU-u** (PC-1, 10 krugova, GPU-005): medijan koraka 35,67 ms na CPU-u s 10 niti i 20,63 ms na GPU-u, **S = 1,73**. Prema jednoj niti je 5,22.
+Raniji broj 9,36 (jedno pokretanje) se nije ponovio.
 
 **SOR uz zidove gubi dim.** Ukupna količina dima (zbir gustine) poslije 300 koraka, ista scena:
 
@@ -339,7 +351,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    završava na krovu: 25% više ćelija. Za: jasno pokazuje uzgon i prepreke. Protiv: sporiji korak; zgradu bez dimnjaka treba zadržati za mjerenja.
 7. **Šta još uraditi**, predloženim redom:
    1. Windows: provjera ispod i S prema CPU-u sa svim nitima. Bez toga nema glavnog rezultata projekta.
-   2. Skaliranje: S za više veličina mreže (64³, 128³, 192³, zgrada), da se vidi od koje veličine se GPU isplati.
+   2. Skaliranje: na PC-1 urađeno (GPU-005); ponoviti na PC-2.
    3. Vrijeme po fazama na oba puta, pa ubrzanje najsporije (tačka 5).
    4. Zadati toleranciju (tačka 1), pa da `smoke_gpu_compare` sam javi grešku kad je razlika veća.
    5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.

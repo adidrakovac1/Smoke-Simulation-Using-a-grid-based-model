@@ -1368,3 +1368,44 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
   malo, svjetlo po ćeliji ne ubrzava ništa. U sceni s kutijom (64³) slika traje oko 10 ms i razlika se ne vidi.
 - Poslije ovoga je najveći dio slike sam korak simulacije.
 - **Nije izmjereno:** put `compute`, PC-2, veća mreža zgrade (360x96x288).
+
+### GPU-005: GPU prema CPU-u sa svim nitima, šest mreža (samo mjerenje)
+
+- **Hipoteza:** prolazi na GPU-u imaju stalnu cijenu pokretanja, pa S prema CPU-u sa svim nitima treba rasti s brojem ćelija.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, 4 + 6 jezgara; OpenGL 4.1, put `fragment`), Release, `smoke_gpu_compare`, kod `9d2361f`. Dvije gradnje:
+  bez OpenMP-a (1 nit) i s `libomp` 23.1.8 (10 niti). 10 krugova poslije jednog zagrijavanja; u krugu redom sve mreže s 1 niti, pa sve s 10.
+  40 koraka (192³: 20, zgrada: 30), prva petina se ne računa. CPU i GPU korak se smjenjuju, GPU vrijeme je s `glFinish`. U tabeli je medijan 10 medijana.
+  GPU kolona je iz pokretanja s 10 niti; S prema 1 niti koristi GPU vrijeme iz pokretanja s 1 niti. SOR po CPU pravilu (`--sor cpu`).
+
+| Mreža | Scenarij | CPU 1 nit, ms | CPU 10 niti, ms (min do max) | GPU, ms (min do max) | S prema 1 niti | S prema 10 niti | Δ prema 10 niti |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32³ | Jacobi, 40 it. | 0,77 | 4,29 (4,20 do 4,54) | 6,20 (6,14 do 6,35) | 0,13 | **0,69** | -44,4% |
+| 32³ | SOR, 6 it. | 1,34 | 0,86 (0,85 do 0,91) | 2,59 (2,58 do 2,68) | 0,48 | **0,33** | -199,4% |
+| 32³ | SOR, prepreke i ventilator | 1,41 | 1,15 (1,13 do 1,17) | 3,85 (3,79 do 3,94) | 0,35 | **0,30** | -234,8% |
+| 32³ | SOR, pomična prepreka | 1,42 | 1,16 (1,14 do 1,18) | 3,84 (3,78 do 3,97) | 0,36 | **0,30** | -231,0% |
+| 64³ | Jacobi, 40 it. | 5,95 | 7,82 (7,64 do 7,92) | 7,01 (6,98 do 7,25) | 0,85 | **1,12** | 10,4% |
+| 64³ | SOR, 6 it. | 10,64 | 3,06 (3,05 do 3,11) | 3,35 (3,32 do 3,41) | 2,58 | **0,91** | -9,5% |
+| 64³ | SOR, prepreke i ventilator | 11,03 | 3,41 (3,38 do 3,43) | 4,64 (4,58 do 4,81) | 2,06 | **0,73** | -36,3% |
+| 64³ | SOR, pomična prepreka | 11,06 | 3,45 (3,40 do 3,47) | 4,62 (4,57 do 4,74) | 2,23 | **0,75** | -34,1% |
+| 96³ | Jacobi, 40 it. | 46,14 | 17,19 (16,54 do 17,45) | 10,16 (9,35 do 10,94) | 2,59 | **1,69** | 40,9% |
+| 96³ | SOR, 6 it. | 46,20 | 8,59 (8,37 do 8,71) | 5,27 (5,13 do 5,33) | 5,62 | **1,63** | 38,6% |
+| 96³ | SOR, prepreke i ventilator | 50,70 | 10,61 (10,16 do 11,56) | 6,80 (6,76 do 7,33) | 4,23 | **1,56** | 35,9% |
+| 96³ | SOR, pomična prepreka | 50,17 | 10,79 (10,22 do 10,95) | 6,82 (6,77 do 7,03) | 4,78 | **1,58** | 36,8% |
+| 128³ | Jacobi, 40 it. | 81,89 | 30,34 (28,77 do 31,13) | 19,17 (18,77 do 19,55) | 4,13 | **1,58** | 36,8% |
+| 128³ | SOR, 6 it. | 96,03 | 18,55 (17,90 do 19,05) | 11,41 (10,72 do 12,11) | 5,07 | **1,62** | 38,4% |
+| 128³ | SOR, prepreke i ventilator | 105,75 | 22,76 (21,92 do 23,38) | 15,08 (14,49 do 16,25) | 4,90 | **1,51** | 33,7% |
+| 128³ | SOR, pomična prepreka | 101,09 | 22,54 (21,99 do 23,26) | 15,95 (14,92 do 17,41) | 4,63 | **1,41** | 29,2% |
+| 192³ | Jacobi, 40 it. | 153,34 | 69,14 (67,09 do 74,04) | 57,81 (57,50 do 61,69) | 2,42 | **1,20** | 16,4% |
+| 192³ | SOR, 6 it. | 297,48 | 60,03 (57,96 do 62,07) | 32,58 (32,41 do 35,04) | 8,26 | **1,84** | 45,7% |
+| 192³ | SOR, prepreke i ventilator | 315,55 | 72,06 (71,38 do 77,13) | 44,80 (44,63 do 47,05) | 6,22 | **1,61** | 37,8% |
+| 192³ | SOR, pomična prepreka | 316,28 | 73,31 (72,26 do 76,08) | 44,88 (44,56 do 45,79) | 6,48 | **1,63** | 38,8% |
+| zgrada 240x64x192 | SOR, požar i vrata | 141,58 | 35,67 (35,10 do 39,82) | 20,63 (20,42 do 21,95) | 5,22 | **1,73** | 42,2% |
+
+- **Hipoteza je djelimično potvrđena.** Do 64³ GPU nije brži (osim Jacobija prema 10 niti), a od 96³ jeste, u svim scenarijima. Poslije toga S ne raste stalno: ostaje oko 1,2
+  do 1,8. Uzrok nije ispitan; moguće je da i CPU i GPU čekaju istu, zajedničku memoriju M4.
+- **Jacobi do 64³:** 10 niti je sporije od jedne (64³: 7,82 prema 5,95 ms), pa je prema bržoj CPU varijanti S = 0,85, a ne 1,12.
+- **Zgrada:** S = 1,73 prema 10 niti i 5,22 prema jednoj. Ranijih 9,36 (jedno pokretanje, CPU 275,4 ms) se **nije ponovilo**: sada je CPU s
+  jednom niti 141,58 ms, a sa istih 60 koraka 143,54 ms. Razlog starog broja nije poznat; ne koristiti ga.
+- **Tačnost:** L1 razlika je u svim kockama ispod 1,4e-5. U zgradi je 1,4e-6 poslije 10 koraka, a 0,099 poslije 30. Isto daje i verzija prije D35 (`e5acad4`), i s otvorenim
+  vratima. Bez pojačanja vrtloga (`vorticityEps = 0`) ostaje 1,4e-6 i poslije 30 koraka: vrtlozi pojačavaju razliku u zaokruživanju.
+- **Nije izmjereno:** put `compute`, PC-2, vrijeme po fazama, CPU samo s 4 brza jezgra. CPU na ARM-u nema AVX2 jezgra, pa odnos na PC-2 može biti drugačiji.
