@@ -1409,3 +1409,35 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Tačnost:** L1 razlika je u svim kockama ispod 1,4e-5. U zgradi je 1,4e-6 poslije 10 koraka, a 0,099 poslije 30. Isto daje i verzija prije D35 (`e5acad4`), i s otvorenim
   vratima. Bez pojačanja vrtloga (`vorticityEps = 0`) ostaje 1,4e-6 i poslije 30 koraka: vrtlozi pojačavaju razliku u zaokruživanju.
 - **Nije izmjereno:** put `compute`, PC-2, vrijeme po fazama, CPU samo s 4 brza jezgra. CPU na ARM-u nema AVX2 jezgra, pa odnos na PC-2 može biti drugačiji.
+
+### GPU-006: GPU korak po fazama (samo mjerenje)
+
+- **Pitanje:** koja faza GPU koraka traje najduže, da se zna šta se isplati ubrzati.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, na punjaču, Low Power Mode isključen, kod `488a159`, `GPU/build-omp` (`libomp`, 10 niti).
+  10 krugova poslije jednog zagrijavanja, 60 koraka, prva petina se ne računa; u tabeli je medijan 10 medijana. SOR po CPU pravilu.
+- **Način (`--faze cekanje`):** u svakom drugom koraku program poslije svake faze pozove `glFinish` i pročita sat. Koraci između su obični, pa se zbir faza poredi s njima.
+
+| Faza (ms, udio u zbiru) | zgrada | 128³ Jacobi, 40 it. | 128³ SOR, 6 it. | 128³ SOR, prepreke | 128³ SOR, pomična prepreka |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| izvori | 1,62 (6 %) | 1,42 (6 %) | 1,45 (9 %) | 1,43 (8 %) | 1,45 (8 %) |
+| sile | 4,86 (19 %) | 2,61 (12 %) | 2,94 (18 %) | 3,35 (18 %) | 3,50 (18 %) |
+| advekcija brzine | 2,83 (11 %) | 1,20 (5 %) | 1,59 (10 %) | 1,92 (10 %) | 2,20 (12 %) |
+| divergencija + gradijent | 4,09 (16 %) | 2,23 (10 %) | 2,67 (16 %) | 3,28 (17 %) | 3,08 (16 %) |
+| pritisak | **9,86 (39 %)** | **13,44 (60 %)** | **5,79 (36 %)** | **6,90 (36 %)** | **6,92 (36 %)** |
+| advekcija dima i toplote | 2,34 (9 %) | 1,25 (6 %) | 1,68 (10 %) | 1,64 (9 %) | 1,86 (10 %) |
+| zbir faza (min do max) | 25,47 (24,68 do 26,10) | 22,53 (21,99 do 22,73) | 16,25 (15,37 do 16,93) | 18,90 (18,20 do 19,38) | 19,09 (18,57 do 20,44) |
+| pritisak (min do max) | 9,86 (9,51 do 10,41) | 13,44 (13,20 do 13,59) | 5,79 (5,26 do 6,31) | 6,90 (6,53 do 7,59) | 6,92 (6,52 do 8,24) |
+| običan GPU korak (min do max) | 21,02 (20,52 do 21,86) | 18,93 (18,72 do 19,31) | 10,72 (10,70 do 10,73) | 14,47 (14,44 do 14,92) | 14,59 (14,47 do 16,86) |
+| zbir / običan korak | 122 % | 119 % | 152 % | 131 % | 129 % |
+| CPU 10 niti (min do max) | 33,84 (33,61 do 39,36) | 28,32 (28,07 do 28,68) | 17,71 (17,66 do 17,90) | 21,67 (21,40 do 21,95) | 21,80 (21,55 do 24,11) |
+| S (CPU / običan GPU korak) | 1,61 | 1,50 | 1,65 | 1,50 | 1,49 |
+
+- **Najsporiji je pritisak** u svih pet slučajeva. U zgradi su to 18 prolaza: 6 iteracija, u svakoj crvene ćelije, crne ćelije i produženje u zidove.
+- **Zbir nije jednak koraku.** Veći je za 19 do 52 %, jer čekanje poslije svake faze košta i faze se ne mogu preklapati. Udjeli su zato približni: pritisak u zgradi je
+  39 % zbira, a 47 % običnog koraka. Kratke faze (izvori) su najviše precijenjene.
+- **Šta nije uspjelo:** `GL_TIME_ELAPSED` upiti (`--faze upiti`). U zgradi daju zbir 45,05 ms, a korak traje 20,52 ms (219 %). Vjerovatno se prolazi na M4
+  preklapaju pa se isto vrijeme broji više puta; uzrok nije ispitan. Zato ni vremena faza u prozoru vizualizacije na Macu nisu tačna.
+- **Cijena upita:** nije mjerljiva. Zgrada bez mjerenja 20,54 ms (20,43 do 20,73), s upitima 20,52 ms, pa GPU-005 (s upitima) ostaje uporediv.
+- **S u zgradi** je ovdje 1,65 bez mjerenja faza (GPU-005: 1,73, ali s 30 koraka umjesto 60).
+- **Procjena, nije izmjereno:** ako bi pritisak trajao upola kraće, korak zgrade bi bio oko 16 do 17 ms, a S oko 2,0 do 2,2. Da pritisak ne traje ništa, S bi bio oko 2,7 do 3,0.
+- **Nije izmjereno:** put `compute`, PC-2, divergencija odvojeno od gradijenta.

@@ -74,7 +74,7 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu]` pokreće četiri scenarija
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti]` pokreće četiri scenarija
 na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
@@ -90,6 +90,20 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 | 128³ | 2,10 mil. | 1,58 | 1,62 | 1,51 |
 | 192³ | 7,08 mil. | 1,20 | 1,84 | 1,61 |
 | zgrada | 2,95 mil. | – | – | **1,73** |
+
+**Vrijeme po fazama** (`--faze cekanje`, 10 krugova; PERF_LOG.md, GPU-006):
+
+| Faza (zgrada, put `fragment`) | ms | Udio u zbiru |
+| :--- | ---: | ---: |
+| pritisak | 9,86 | 39 % |
+| sile | 4,86 | 19 % |
+| divergencija + gradijent | 4,09 | 16 % |
+| advekcija brzine | 2,83 | 11 % |
+| advekcija dima i toplote | 2,34 | 9 % |
+| izvori | 1,62 | 6 % |
+
+Zbir (25,47 ms) je veći od običnog koraka (21,02 ms) jer program čeka GPU poslije svake faze, pa su udjeli približni.
+`GL_TIME_ELAPSED` upiti (`--faze upiti`, i prozor vizualizacije) na M4 daju zbir od oko 220 % koraka, pa se na Macu ne koriste za zaključke.
 
 GPU se na ovom računaru isplati od 96³. Da CPU na Macu koristi niti, treba `libomp`: iste tri `-DOpenMP_...` opcije iz glavnog `README.md` dodaju se uz `cmake -S GPU`.
 
@@ -352,7 +366,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 7. **Šta još uraditi**, predloženim redom:
    1. Windows: provjera ispod i S prema CPU-u sa svim nitima. Bez toga nema glavnog rezultata projekta.
    2. Skaliranje: na PC-1 urađeno (GPU-005); ponoviti na PC-2.
-   3. Vrijeme po fazama na oba puta, pa ubrzanje najsporije (tačka 5).
+   3. Vrijeme po fazama: na PC-1 (`fragment`) urađeno (GPU-006), najsporiji je pritisak. Ponoviti na PC-2 (`compute`), pa ubrzati (tačka 5).
    4. Zadati toleranciju (tačka 1), pa da `smoke_gpu_compare` sam javi grešku kad je razlika veća.
    5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.
    6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
@@ -372,7 +386,7 @@ Put `compute` nikad nije pokrenut: shaderi su samo prevedeni alatom `glslang`, b
 ```
 GPU/
   CMakeLists.txt            zaseban projekat (SmokeGpu), ne dodaje se u CPU build
-  include/smokegpu/         javni interfejs: GpuSolver, GpuContext, PressureSettings, SourceColours
+  include/smokegpu/         javni interfejs: GpuSolver, GpuContext, PressureSettings, SourceColours, StageTiming
   src/                      GpuSolver, Multigrid, GpuContext, FieldTexture, GridKernel, StageTimer, GlStateGuard
   shaders/                  formule i omotači (GLSL), čitaju se u toku rada
   apps/gpu_check/           smoke_gpu_check (G0)
