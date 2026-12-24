@@ -77,8 +77,25 @@ struct Colour {
     }
 };
 
+// Red-black SOR in packed storage (shaders/sor_layout.glsl): [0] = red, [1] = black, four cells in one RGBA texel.
+struct PackedSor {
+    FieldTexture p[2], second[2];
+    FieldTexture rhs[2], walls[2];
+    bool wallsDirty = true;
+
+    static bool fits(const GridSize& g) { return g.nx >= 3 && g.nz >= 7; }
+    explicit PackedSor(const GridSize& g) {
+        // (nx + 2) / 2 and (nz + 2) / 4 texels, rounded up; allocate() adds 2 to every size.
+        const GridSize size{(g.nx + 3) / 2 - 2, g.ny, (g.nz + 5) / 4 - 2};
+        for (int q : {0, 1}) {
+            for (FieldTexture* f : {&p[q], &second[q], &rhs[q]}) f->allocate(size, CellFormat::RGBA);
+            walls[q].allocate(size, CellFormat::HalfRGBA);  // whole numbers up to 127
+        }
+    }
+};
+
 struct Kernels {
-    GridKernel sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
+    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
         extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
         colourSources, extendColour, advectColour, uncoverColour, colourDrawing;
 
@@ -95,6 +112,10 @@ struct Kernels {
         load(advectVelocity, "advect_velocity.glsl", CellFormat::RGBA);
         load(divergence, "divergence.glsl", CellFormat::R);
         load(pressure, "pressure.glsl", CellFormat::R);
+        load(sorPack, "sor_pack.glsl", CellFormat::RGBA);
+        load(sorWalls, "sor_walls.glsl", CellFormat::HalfRGBA);
+        load(sorSweep, "sor_sweep.glsl", CellFormat::RGBA);
+        load(sorUnpack, "sor_unpack.glsl", CellFormat::R);
         load(extendPressure, "extend_into_solids.glsl", CellFormat::R);
         load(gradient, "gradient.glsl", CellFormat::RGBA);
         load(extendScalars, "extend_into_solids.glsl", CellFormat::RG);
@@ -130,6 +151,7 @@ struct GpuSolver::Impl {
     std::unique_ptr<Fields> f;
 
     PressureSettings           pressureSettings;
+    std::unique_ptr<PackedSor> packed;                  // created when it is used for the first time
     std::unique_ptr<Multigrid> multigrid;               // created when it is used for the first time
     bool                       multigridDirty = true;   // the grid or the obstacles changed since build()
 
@@ -321,6 +343,56 @@ struct GpuSolver::Impl {
         }
     }
 
+    // The same iterations in packed storage (D36).
+    void packedRedBlackIterations(int count, float omega, bool skipSolids) {
+        if (count <= 0) return;
+        if (!packed) packed = std::make_unique<PackedSor>(grid);
+        PackedSor& s = *packed;
+        const auto forBoth = [&](const GridKernel& k, FieldTexture(&out)[2]) {
+            for (int q : {0, 1}) {
+                k.set("colour", q);
+                k.run(out[q], CellBox::all(out[q]), &grid);
+            }
+        };
+        if (hasObstacles() && s.wallsDirty) {
+            kernels.sorWalls.use();
+            kernels.sorWalls.setInput("cells", 0, f->cells);
+            forBoth(kernels.sorWalls, s.walls);
+            s.wallsDirty = false;
+        }
+        kernels.sorPack.use();
+        kernels.sorPack.setInput("field", 0, f->pressure);
+        forBoth(kernels.sorPack, s.p);
+        kernels.sorPack.setInput("field", 0, f->divergence);
+        forBoth(kernels.sorPack, s.rhs);
+
+        const GridKernel& k = kernels.sorSweep;
+        k.use();
+        k.set("omega", omega);
+        k.set("skipSolids", skipSolids);
+        k.set("obstacles", hasObstacles());
+        const CellBox box{0, 1, 0, s.p[0].sizeX(), grid.ny, s.p[0].sizeZ()};
+        for (int it = 0; it < count; ++it) {
+            k.set("extendRed", it > 0);
+            for (int q : {0, 1}) {
+                k.setInput("own", 0, s.p[q]);
+                k.setInput("other", 1, s.p[1 - q]);
+                k.setInput("rhs", 2, s.rhs[q]);
+                k.setInput("walls", 3, s.walls[q]);
+                k.set("colour", q);
+                k.run(s.second[q], box, &grid);
+                s.p[q].swap(s.second[q]);
+            }
+        }
+        const GridKernel& back = kernels.sorUnpack;
+        back.use();
+        back.setInput("red", 0, s.p[0]);
+        back.setInput("black", 1, s.p[1]);
+        back.setInput("cells", 2, f->cells);
+        back.set("obstacles", hasObstacles());
+        runInto(back, f->pressure, f->pressure0);
+    }
+
     Multigrid& readyMultigrid() {
         if (!multigrid) multigrid = std::make_unique<Multigrid>(path);
         if (multigridDirty) multigrid->build(grid, f->cells);
@@ -337,7 +409,10 @@ struct GpuSolver::Impl {
             return;
         }
         if (p.pressureSolver == PressureSolver::RedBlackGaussSeidel) {
-            redBlackIterations(p.jacobiIterations, p.sorOmega, settings.sorSkipsSolids);
+            if (settings.packedSor && PackedSor::fits(grid))
+                packedRedBlackIterations(p.jacobiIterations, p.sorOmega, settings.sorSkipsSolids);
+            else
+                redBlackIterations(p.jacobiIterations, p.sorOmega, settings.sorSkipsSolids);
             return;
         }
         for (int it = 0; it < p.jacobiIterations; ++it) {
@@ -545,6 +620,7 @@ void GpuSolver::resize(const GridSize& newSize) {
     fields->allocate(newSize);  // also sets them to zero
     s.f    = std::move(fields);
     s.colour.reset();  // the next step makes it again
+    s.packed.reset();
     s.grid = newSize;
     s.multigridDirty = true;
     clearObstacles();  // they described the old grid
@@ -637,6 +713,7 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     const GlStateGuard guard;
     s.f->cells.uploadBytes(next);
     s.multigridDirty = true;
+    if (s.packed) s.packed->wallsDirty = true;
     if (s.hasObstacles() && (s.moves || moves)) s.fillUncovered(s.cells, next, s.bodyVelocity);
     s.cells = std::move(next);
     s.moves = moves;

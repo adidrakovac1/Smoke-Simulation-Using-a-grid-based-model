@@ -6,7 +6,8 @@
 //      b) checks that filling a field reaches every cell of every layer;
 //      c) runs a GpuSolver on a 64^3 grid: density zero at the start, smoke after a step, zero after reset;
 //      d) solves the pressure with multigrid (D30) and checks that the error really falls;
-//      e) checks that red-black SOR does not lose smoke at walls, and that the colours follow the smoke (D32).
+//      e) checks that red-black SOR in packed storage gives the same smoke as on full textures (D36);
+//      f) checks that red-black SOR does not lose smoke at walls, and that the colours follow the smoke (D32).
 //
 // Exit codes: 0 = OK, 1 = an error or a wrong result, 2 = no OpenGL 4.1+ context could be created.
 
@@ -184,6 +185,51 @@ bool checkWalls(GpuPath path) {
     return jacobi > 0.0 && sor > kLimit * jacobi;
 }
 
+// Red-black SOR in packed storage must do the same arithmetic as the older version: odd and even sizes, both rules for the
+// solid cells, with and without obstacles, one of them moving (its cells change between the steps).
+bool checkPackedSor(GpuPath path) {
+    double worst = 0.0, most = 0.0;
+    for (const smoke::GridSize grid : {smoke::GridSize{48, 48, 48}, smoke::GridSize{45, 31, 38}})
+        for (const bool skip : {true, false})
+            for (const bool obstacles : {true, false}) {
+                std::vector<float> first;
+                for (const bool isPacked : {true, false}) {
+                    smoke::SmokeParams p;
+                    p.pressureSolver    = smoke::PressureSolver::RedBlackGaussSeidel;
+                    p.jacobiIterations  = 6;
+                    p.sorOmega          = 1.5f;
+                    p.warmStartPressure = true;
+                    GpuSolver solver(grid, p, path);
+                    solver.pressure().sorSkipsSolids = skip;
+                    solver.pressure().packedSor   = isPacked;
+                    for (int s = 0; s < 20; ++s) {
+                        if (obstacles) {
+                            smoke::ObstacleGrid o = room(grid);
+                            for (int k = 14; k < 20; ++k)
+                                for (int j = 12; j < 15; ++j)
+                                    for (int i = 14; i < 19; ++i) {
+                                        o.set(i + s / 4, j, k, smoke::CellType::Solid);
+                                        o.setMoving(i + s / 4, j, k);
+                                    }
+                            solver.setObstacles(o);
+                        }
+                        solver.step();
+                    }
+                    const smoke::DensityView d = solver.density();
+                    const std::size_t cells = static_cast<std::size_t>(grid.nx) * static_cast<std::size_t>(grid.ny) *
+                                              static_cast<std::size_t>(grid.nz);
+                    if (isPacked) first.assign(d.origin, d.origin + cells);
+                    else
+                        for (std::size_t c = 0; c < cells; ++c) {
+                            worst = std::max(worst, std::fabs(double(first[c]) - d.origin[c]));
+                            most  = std::max(most, double(d.origin[c]));
+                        }
+                }
+            }
+    std::printf("  SOR s pakovanim celijama: najveca razlika gustine %.3g (najveca gustina %.3g)\n", worst, most);
+    return most > 0.0 && worst <= 1e-4 * most;
+}
+
 // Two sources, red and blue, obstacles and fading. Every bit of smoke comes from a coloured source, so the amount in the
 // colour texture must equal the density, and red + blue must equal the amount.
 bool checkColours(GpuPath path) {
@@ -247,6 +293,7 @@ int main() {
             ok = checkFill() && ok;
             ok = checkSolver(path) && ok;
             ok = checkMultigrid(path) && ok;
+            ok = checkPackedSor(path) && ok;
             ok = checkWalls(path) && ok;
             ok = checkColours(path) && ok;
             const GLenum glError = glGetError();

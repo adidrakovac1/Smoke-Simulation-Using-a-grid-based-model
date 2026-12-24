@@ -56,7 +56,8 @@ public:
     /// Byte). Call after use().
     void setInput(const char* name, int unit, const FieldTexture& field) const;
     /// Writes cellValue(c) into every cell c of box; other cells of output keep their value. Call after use().
-    void run(const FieldTexture& output, const CellBox& box) const;
+    /// The formula gets the grid size from the output; pass grid when the output has another shape than the grid.
+    void run(const FieldTexture& output, const CellBox& box, const GridSize* grid = nullptr) const;
 
 private:
     void release();

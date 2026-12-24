@@ -177,11 +177,12 @@ void GridKernel::setInput(const char* name, int unit, const FieldTexture& field)
     glActiveTexture(GL_TEXTURE0);
 }
 
-void GridKernel::run(const FieldTexture& output, const CellBox& box) const {
+void GridKernel::run(const FieldTexture& output, const CellBox& box, const GridSize* grid) const {
     if (box.nx <= 0 || box.ny <= 0 || box.nz <= 0) return;
     if (output.format() != output_) throw std::invalid_argument("GridKernel::run: output has another format");
     glUniform3i(boxOrigin_, box.x, box.y, box.z);
-    if (gridSize_ >= 0) glUniform3i(gridSize_, output.sizeX() - 2, output.sizeY() - 2, output.sizeZ() - 2);
+    const GridSize g = grid ? *grid : GridSize{output.sizeX() - 2, output.sizeY() - 2, output.sizeZ() - 2};
+    if (gridSize_ >= 0) glUniform3i(gridSize_, g.nx, g.ny, g.nz);
 
     if (path_ == GpuPath::Compute) {
         glUniform3i(boxSize_, box.nx, box.ny, box.nz);
