@@ -28,7 +28,7 @@ koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
 `docs/plan/TODO/MOBS_HANDOFF.md`. Za novi rad prvo predloži plan. Najvažnije pravilo objašnjavanja ispod vrijedi
 i dalje: Ermin uči.
 
-## Sljedeći zadatak (PC-1, Mac; planirano za 2026-12-25)
+## Sljedeći zadatak (Adi će uraditi; PC-1, Mac; planirano za 2026-12-25)
 
 **Izmjeriti vrijeme GPU koraka po fazama.** Još nije urađeno. Pokreće se na Macu (PC-1), kad Adi kaže da je računar slobodan.
 
