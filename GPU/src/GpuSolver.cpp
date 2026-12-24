@@ -55,6 +55,7 @@ struct Fields {
     FieldTexture divergence, vorticity;
     FieldTexture cells;     // obstacles, one byte per cell
     FieldTexture drawing;   // density without the ghost layer
+    FieldTexture fillPass;  // work space of fillUncovered, made when an obstacle moves for the first time
 
     void allocate(const GridSize& g) {
         for (FieldTexture* f : {&velocity, &velocity0}) f->allocate(g, CellFormat::RGBA);
@@ -521,8 +522,8 @@ struct GpuSolver::Impl {
             }
             open.swap(rest);
         }
-        FieldTexture passTexture;
-        passTexture.allocate(grid, CellFormat::Byte);
+        FieldTexture& passTexture = f->fillPass;
+        if (!passTexture.id()) passTexture.allocate(grid, CellFormat::Byte);
         passTexture.uploadBytes(fillPass);
 
         const GridKernel& v = kernels.uncoverVelocity;

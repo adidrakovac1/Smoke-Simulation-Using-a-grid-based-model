@@ -209,6 +209,8 @@ void BuildingScene::ReadDemoSettings() {
     }
     if (const char* n = std::getenv("SMOKE_BUILDING_DOOR")) m_demoDoor = std::max(1, std::atoi(n));
     m_fixedStep = std::getenv("SMOKE_SCENE_SHOT_FILE") != nullptr;
+    // Another time step for the pictures, in seconds: does the smoke depend on it (GPU-008)?
+    if (const char* dt = std::getenv("SMOKE_BUILDING_DT")) m_demoDt = std::clamp(static_cast<float>(std::atof(dt)), 0.001f, 1.0f / 15.0f);
     m_logZones = std::getenv("SMOKE_BUILDING_LOG") != nullptr;
 }
 
@@ -474,7 +476,10 @@ void BuildingScene::Step() {
 }
 
 void BuildingScene::AdvanceFrame(float deltaTime) {
-    if (m_fixedStep) return Step();
+    if (m_fixedStep) {
+        if (m_demoDt > 0.0f) m_solver->params().dt = m_demoDt;
+        return Step();
+    }
     constexpr float longest = 1.0f / 15.0f;  // the step of buildingParams
     m_frameTime += 0.1f * (std::clamp(deltaTime, 0.001f, 0.2f) - m_frameTime);
     const float time  = m_timeSpeed * m_frameTime;
@@ -493,7 +498,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     UpdateStandardCameraAndPlayer(deltaTime, input, m_cameraAnchor, moveDirection, 0.0f);
     ++m_frame;
     if (m_demoDrag > 0) DemoDrag();
-    else HandleMouse(input);
+    else if (m_demoDt <= 0.0f) HandleMouse(input);  // a measurement must not depend on where the mouse is
     if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
     if (m_demoDoor > 0 && m_frame == m_demoDoor) m_doorStates[0].goal = 0.0f;
     if (m_state.enabled && !m_state.paused) AdvanceFrame(deltaTime);

@@ -350,6 +350,12 @@ void BuildingScene::DrawFansTab() {
         if (ImGui::Button("Usmjeri prema vratima")) AimFanAtDoor(o);
         ImGui::SameLine();
         if (ImGui::Button("Usmjeri prema prozoru")) AimFanAtWindow(o);
+        if (ImGui::Button("Nagni u dim")) {
+            o.pitchDegrees = kFanTilt;
+            ClampToStorey(o);
+            SyncRenderItem(o);
+            if (o.fan.solid) m_restDirty = true;
+        }
         ImGui::SliderFloat("Radijus (m)", &o.fan.radius, 0.05f, 1.5f, "%.2f");
         ImGui::SliderFloat("Sirenje mlaza", &o.fan.spread, 0.0f, 0.6f, "%.2f");
         ImGui::SliderFloat("Domet (m)", &o.fan.reach, 0.2f, 12.0f, "%.1f");

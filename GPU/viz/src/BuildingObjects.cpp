@@ -86,12 +86,13 @@ BuildingScene::Object* BuildingScene::AddObjectOfKind(Kind kind, const std::stri
     }
     if (kind == Kind::Fan) {
         // A stronger and narrower jet than in the house (3 m/s, 0.3 m, 0.2): measured beside the kitchen fire, 60 steps, it
-        // carries the smoke 2.4 m instead of 0.5 m. Tilted up, because the smoke is under the ceiling.
+        // carries the smoke 2.4 m instead of 0.5 m. Tilted up, because away from the fire the smoke is only under the ceiling:
+        // with 35 degrees instead of 15 a fan moves about a third more smoke, standing or dragged (GPU-009).
         object->fan.speed    = 6.0f;
         object->fan.radius   = 0.5f;
         object->fan.spread   = 0.05f;
         object->fan.response = 8.0f;
-        object->pitchDegrees = 15.0f;
+        object->pitchDegrees = kFanTilt;
     }
     ClampToStorey(*object);
     SyncRenderItem(*object);
