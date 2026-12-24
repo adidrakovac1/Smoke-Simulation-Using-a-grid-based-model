@@ -141,7 +141,7 @@ private:
     smokeviz::VolumeSettings     m_view;
     smokeviz::SmokeUiState       m_state;
     int                          m_resolution = 0;
-    bool                         m_wallsTransparent = true, m_showSourceMarker = true, m_showFanReach = false;
+    bool                         m_wallsTransparent = true, m_showSourceMarker = true, m_showFanReach = true;
     bool                         m_showWindowFrame = false;
 
     struct PartMesh {
