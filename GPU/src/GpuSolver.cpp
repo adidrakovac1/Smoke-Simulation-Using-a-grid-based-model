@@ -502,7 +502,7 @@ void GpuSolver::step(float dt) {
     const auto timed = [&](StageTimer::Part part, auto&& work) {
         s.timer.begin(part);
         work();
-        s.timer.end();
+        s.timer.end(part);
     };
     s.prepareColour();
     timed(StageTimer::Sources, [&] { s.addSources(dt, true); });
@@ -605,6 +605,8 @@ PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const 
 }
 
 const StepTimings& GpuSolver::lastTimings() const { return impl_->timer.latest(); }
+
+void GpuSolver::setStageTiming(StageTiming mode) { impl_->timer.mode = mode; }
 
 bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     Impl& s = *impl_;

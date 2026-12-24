@@ -1,11 +1,14 @@
 // smoke_gpu_compare (G3, GPU/README.md): runs the same scenario on the CPU reference (Solver/) and on the GPU and
 // prints how far apart the results are, and how long a step takes on each.
 //
-//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu]
+//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu] [--faze ne|cekanje|upiti]
 //
 // --scena zgrada runs only the building (D31) on its own grid; its fire door starts to close after a third of the steps.
 // --sor gpu: red-black SOR as the GPU version really runs it, without the solid cells (D32). The default here is the rule
 // of the CPU, so that both compute the same thing and a difference means an error.
+// --faze cekanje: also the time of the parts of a GPU step. Every second step waits for the GPU after each part; the
+// steps between them are ordinary, so the sum of the parts can be checked against them. --faze upiti: the same from timer
+// queries, which do not add up on the Apple M4 (GPU-006). Default: ne, nothing inside the step is measured.
 // Every scenario switches on other parts of the step, so a difference points to the stage that causes it.
 // Exit codes: 0 = finished and every value is finite, 1 = error or NaN/Inf, 2 = no OpenGL 4.1+.
 
@@ -16,6 +19,7 @@
 #include "smoke/SmokeSolver.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -23,6 +27,7 @@
 #include <cstring>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -109,6 +114,18 @@ double median(std::vector<double> v) {
     return v.size() % 2 ? v[v.size() / 2] : 0.5 * (v[v.size() / 2 - 1] + v[v.size() / 2]);
 }
 
+/// GPU time of the parts of a step. The solver joins divergence, pressure and gradient into one stage; the pressure
+/// iterations are separated here again.
+constexpr const char* kPhaseNames[] = {"izvori", "sile", "advekcija brzine", "divergencija + gradijent", "pritisak",
+                                       "advekcija dima i toplote"};
+constexpr std::size_t kPhases = std::size(kPhaseNames);
+
+std::array<double, kPhases> phases(const smoke::StepTimings& t, int iterations) {
+    const double pressure = t.jacobiIterationMs * iterations;
+    return {t[smoke::Stage::Sources],  t[smoke::Stage::Forces], t[smoke::Stage::AdvectVelocity],
+            t[smoke::Stage::Project] - pressure, pressure, t[smoke::Stage::AdvectScalars]};
+}
+
 struct Difference {
     double maxCpu = 0.0, maxAbs = 0.0, l1 = 0.0;  // l1: sum |gpu - cpu| / sum |cpu|
 };
@@ -131,7 +148,7 @@ Difference compare(const smoke::DensityView& a, const smoke::DensityView& b) {
 }
 
 bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke::gpu::GpuPath path,
-         bool sorSkipsSolids) {
+         bool sorSkipsSolids, smoke::gpu::StageTiming timing) {
     smoke::SolverConfig config;
     config.grid    = grid;
     config.params  = scenario.params;
@@ -139,9 +156,11 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
     smoke::SmokeSolver    cpu(config);
     smoke::gpu::GpuSolver gpu(grid, scenario.params, path);
     gpu.pressure().sorSkipsSolids = sorSkipsSolids;
+    const bool waits = timing == smoke::gpu::StageTiming::Wait, queries = timing == smoke::gpu::StageTiming::Queries;
+    gpu.setStageTiming(waits ? smoke::gpu::StageTiming::Off : timing);
 
     std::printf("\n%s | %dx%dx%d, %d koraka\n", scenario.name, grid.nx, grid.ny, grid.nz, steps);
-    std::vector<double> cpuMs, gpuMs;
+    std::vector<double> cpuMs, gpuMs, phaseMs[kPhases], phaseSum;
     Difference d;
     for (int step = 0; step < steps; ++step) {
         smoke::ObstacleGrid obstacles(grid);
@@ -153,10 +172,17 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
         const auto cpuStart = Clock::now();
         cpu.step();
         cpuMs.push_back(msSince(cpuStart));
+        const bool waitStep = waits && step % 2 == 1;
+        if (waits) gpu.setStageTiming(waitStep ? smoke::gpu::StageTiming::Wait : smoke::gpu::StageTiming::Off);
         const auto gpuStart = Clock::now();
         gpu.step();
         gpu.finish();
-        gpuMs.push_back(msSince(gpuStart));
+        if (!waitStep) gpuMs.push_back(msSince(gpuStart));
+        if (waitStep || (queries && step > 0)) {  // with queries a step collects the times of the step before it
+            const auto parts = phases(gpu.lastTimings(), scenario.params.jacobiIterations);
+            for (std::size_t p = 0; p < kPhases; ++p) phaseMs[p].push_back(parts[p]);
+            phaseSum.push_back(gpu.lastTimings().total());
+        }
         if (step == 0 || step == 9 || step == steps - 1) {
             d = compare(cpu.density(), gpu.density());
             std::printf("  korak %4d: max gustina %.4g, najveca razlika %.3g, relativna L1 razlika %.3g\n", step + 1,
@@ -177,6 +203,15 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
     const double c = median(warm(cpuMs)), g = median(warm(gpuMs));
     std::printf("  korak (medijan): CPU %.2f ms s %d niti, GPU %.2f ms (sa cekanjem GPU-a), S = %.2f\n", c,
                 cpu.threadCount(), g, g > 0.0 ? c / g : 0.0);
+    if (!phaseSum.empty()) {
+        const double sum = median(warm(phaseSum));
+        std::printf("  GPU po fazama (medijan):\n");
+        for (std::size_t p = 0; p < kPhases; ++p) {
+            const double ms = median(warm(phaseMs[p]));
+            std::printf("    %-26s %8.3f ms %5.1f %%\n", kPhaseNames[p], ms, sum > 0.0 ? 100.0 * ms / sum : 0.0);
+        }
+        std::printf("    %-26s %8.3f ms, to je %.1f %% cijelog koraka\n", "zbir faza", sum, g > 0.0 ? 100.0 * sum / g : 0.0);
+    }
     return a.nonFiniteCells == 0 && b.nonFiniteCells == 0;
 }
 
@@ -204,6 +239,7 @@ Scenario buildingScenario(int steps) {
 int main(int argc, char** argv) {
     int         steps = 100, n = 64;
     bool        building = false, sorSkipsSolids = false;
+    auto        timing = smoke::gpu::StageTiming::Off;
     std::string wantedPath;
     for (int a = 1; a + 1 < argc; a += 2) {
         if (std::strcmp(argv[a], "--koraci") == 0) steps = std::max(1, std::atoi(argv[a + 1]));
@@ -211,6 +247,10 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[a], "--put") == 0) wantedPath = argv[a + 1];
         else if (std::strcmp(argv[a], "--scena") == 0) building = std::strcmp(argv[a + 1], "zgrada") == 0;
         else if (std::strcmp(argv[a], "--sor") == 0) sorSkipsSolids = std::strcmp(argv[a + 1], "gpu") == 0;
+        else if (std::strcmp(argv[a], "--faze") == 0) {
+            if (std::strcmp(argv[a + 1], "cekanje") == 0) timing = smoke::gpu::StageTiming::Wait;
+            if (std::strcmp(argv[a + 1], "upiti") == 0) timing = smoke::gpu::StageTiming::Queries;
+        }
     }
     smoke::gpu::GpuContext context;
     std::string            error;
@@ -224,9 +264,9 @@ int main(int argc, char** argv) {
     std::printf("%s | OpenGL %s | put %s\n", context.info().renderer.c_str(), context.info().version.c_str(),
                 smoke::gpu::pathName(path));
     try {
-        if (building) return run(buildingScenario(steps), smoke::scenes::buildingGrid(0.1f), steps, path, sorSkipsSolids) ? 0 : 1;
+        if (building) return run(buildingScenario(steps), smoke::scenes::buildingGrid(0.1f), steps, path, sorSkipsSolids, timing) ? 0 : 1;
         bool ok = true;
-        for (const Scenario& s : scenarios()) ok = run(s, smoke::GridSize{n, n, n}, steps, path, sorSkipsSolids) && ok;
+        for (const Scenario& s : scenarios()) ok = run(s, smoke::GridSize{n, n, n}, steps, path, sorSkipsSolids, timing) && ok;
         return ok ? 0 : 1;
     } catch (const std::exception& e) {
         std::printf("GRESKA: %s\n", e.what());

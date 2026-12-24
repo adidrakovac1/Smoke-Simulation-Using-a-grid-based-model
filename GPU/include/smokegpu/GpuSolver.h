@@ -12,6 +12,7 @@
 #include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
 #include "smokegpu/SourceColours.h"
+#include "smokegpu/StageTiming.h"
 
 #include <memory>
 
@@ -95,6 +96,8 @@ public:
 
     /// GPU time of the stages, from the newest step whose measurement has arrived (a few steps old).
     const StepTimings& lastTimings() const;
+    /// May be changed between any two steps. With Wait, lastTimings() is the last step itself.
+    void setStageTiming(StageTiming mode);
 
 private:
     struct Impl;
