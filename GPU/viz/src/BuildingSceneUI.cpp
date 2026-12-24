@@ -56,15 +56,10 @@ void BuildingScene::DrawPanel() {
     if (ImGui::Button("Reset")) Reset();
     const smoke::GridSize g = m_solver->gridSize();
     ImGui::Text("Korak %lld   mreza %d x %d x %d   %.1f FPS", m_solver->stepCount(), g.nx, g.ny, g.nz, ImGui::GetIO().Framerate);
-    if (ImGui::Button("Izvana")) SetView(View::Outside);
-    ImGui::SameLine();
-    if (ImGui::Button("Hodnik")) SetView(View::Corridor);
-    ImGui::SameLine();
-    if (ImGui::Button("Stepeniste")) SetView(View::Stairs);
-    ImGui::SameLine();
-    if (ImGui::Button("Pozar")) SetView(View::Fire);
+    if (ImGui::Button("Izvana")) SetView(0);
     ImGui::SameLine();
     if (ImGui::Checkbox("Prozirni zidovi", &m_wallsTransparent)) SetWallsTransparent(m_wallsTransparent);
+    DrawPlaces();
     ImGui::TextDisabled("Lijevi klik: odaberi i vuci. R: okreni 90. Delete: ukloni.");
     ImGui::TextDisabled("Desni klik + WASD: kamera (Space/Ctrl gore/dolje).");
     if (!m_message.empty()) ImGui::TextWrapped("%s", m_message.c_str());
@@ -103,6 +98,28 @@ void BuildingScene::DrawPanel() {
     }
     DrawSelected();
     ImGui::End();
+}
+
+// One button per room, in as many lines as the width of the panel needs.
+void BuildingScene::DrawPlaces() {
+    if (!ImGui::CollapsingHeader("Prostorije (Page Up / Page Down)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float       right = ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x;
+    for (int storey = 0; storey < 2; ++storey) {
+        ImGui::TextUnformatted(kStoreys[storey]);
+        for (std::size_t n = 0; n < Places().size(); ++n) {
+            const Place& place = Places()[n];
+            if (place.storey != storey) continue;
+            const float width = ImGui::CalcTextSize(place.name).x + 2.0f * style.FramePadding.x;
+            if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width < right) ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(n));
+            const bool here = static_cast<int>(n) == m_place;
+            if (here) ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+            if (ImGui::SmallButton(place.name)) SetView(static_cast<int>(n));
+            if (here) ImGui::PopStyleColor();
+            ImGui::PopID();
+        }
+    }
 }
 
 void BuildingScene::DrawBuildingTab() {

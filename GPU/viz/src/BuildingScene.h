@@ -51,13 +51,20 @@ public:
 private:
     using Object = smokeviz::SceneObject;
     using Kind   = smokeviz::SceneObjectKind;
-    enum class View { Outside, Corridor, Stairs, Fire };
+    /// A place to look from: name in the panel, key for SMOKE_BUILDING_VIEW, storey (-1 = outside), camera in metres, degrees.
+    struct Place {
+        const char *name, *key;
+        int         storey;
+        glm::vec3   eye;
+        float       yaw, pitch;
+    };
+    static const std::vector<Place>& Places();
 
     // ── Set-up ──
     void LoadMeshes();
     void PlaceDefaultLayout();
     void ReadDemoSettings();
-    void SetView(View view);
+    void SetView(int place);  ///< index into Places(), wraps around
     void SetWindowView();
     void SetWallsTransparent(bool transparent);
 
@@ -97,6 +104,7 @@ private:
 
     // ── Panel ──
     void DrawPanel();
+    void DrawPlaces();
     void DrawBuildingTab();
     void DrawFurnitureTab();
     void DrawSourcesTab();
@@ -152,6 +160,7 @@ private:
     std::unique_ptr<MaterialInstance>       m_otherMaterial;
 
     // Panel
+    int       m_place = 0;  ///< the last place that was chosen
     int       m_modelChoice = 0, m_newStorey = 0;
     bool      m_newAtCamera = true;
     glm::vec3 m_newPosition{0.0f};

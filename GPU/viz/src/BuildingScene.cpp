@@ -109,7 +109,7 @@ bool BuildingScene::Setup() {
     lights.AddPointLight(fire);
 
     PlaceDefaultLayout();
-    SetView(View::Outside);
+    SetView(0);
     ReadDemoSettings();
     SyncSolverParams();
     UpdateObstacles();
@@ -120,7 +120,7 @@ bool BuildingScene::Setup() {
 }
 
 // Unattended checks (with SMOKE_SCENE_SHOT_*, main.cpp):
-//   SMOKE_BUILDING_VIEW=outside|corridor|stairs|fire   SMOKE_BUILDING_SOLID=1  opaque walls
+//   SMOKE_BUILDING_VIEW=<key in Places()>, e.g. office   SMOKE_BUILDING_SOLID=1  opaque walls
 //   SMOKE_BUILDING_DOOR=N   at frame N the fire door closes    SMOKE_BUILDING_LOG=1  smoke per zone every 100 frames
 //   SMOKE_BUILDING_FANS=0   every fan off                      SMOKE_BUILDING_SELECT=n  object n is selected
 //   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan
@@ -131,7 +131,8 @@ bool BuildingScene::Setup() {
 void BuildingScene::ReadDemoSettings() {
     if (const char* v = std::getenv("SMOKE_BUILDING_VIEW")) {
         const std::string view = v;
-        SetView(view == "corridor" ? View::Corridor : view == "stairs" ? View::Stairs : view == "fire" ? View::Fire : View::Outside);
+        for (std::size_t n = 0; n < Places().size(); ++n)
+            if (view == Places()[n].key) SetView(static_cast<int>(n));
     }
     if (std::getenv("SMOKE_BUILDING_SOLID")) SetWallsTransparent(false);
     if (const char* fans = std::getenv("SMOKE_BUILDING_FANS"); fans && std::atoi(fans) == 0)
@@ -294,32 +295,43 @@ void BuildingScene::PlaceDefaultLayout() {
     m_selected = -1;
 }
 
-void BuildingScene::SetView(View view) {
+// Every room of both storeys, from the corner beside its door (D33). The first place is the whole building from outside.
+const std::vector<BuildingScene::Place>& BuildingScene::Places() {
+    constexpr float eye = 1.7f, up = kStorey + eye;
+    static const std::vector<Place> places = {
+        {"Izvana", "outside", -1, {-11.0f, 14.0f, -24.0f}, 66.0f, -28.0f},
+        {"Hodnik", "corridor", 0, {-10.4f, 1.6f, 0.0f}, 0.0f, -4.0f},
+        {"Kuhinja", "fire", 0, {-4.2f, eye, -2.0f}, 218.0f, -10.0f},
+        {"Dnevna", "living", 0, {3.1f, eye, -1.9f}, 228.0f, -12.0f},
+        {"Ostava", "store", 0, {4.1f, eye, -1.9f}, 317.0f, -12.0f},
+        {"Veseraj", "laundry", 0, {-4.1f, eye, 1.9f}, 137.0f, -12.0f},
+        {"Radionica", "workshop", 0, {4.1f, eye, 1.9f}, 43.0f, -12.0f},
+        {"Stepeniste", "stairs-down", 0, {-3.0f, eye, 1.9f}, 48.0f, 4.0f},
+        {"Hodnik", "corridor-up", 1, {-10.4f, kStorey + 1.6f, 0.0f}, 0.0f, -4.0f},
+        {"Spavaca 1", "bedroom1", 1, {-4.1f, up, -1.9f}, 223.0f, -14.0f},
+        {"Spavaca 2", "bedroom2", 1, {-3.1f, up, -1.9f}, 312.0f, -14.0f},
+        {"Spavaca 3", "bedroom3", 1, {4.1f, up, -1.9f}, 317.0f, -14.0f},
+        {"Spavaca 4", "bedroom4", 1, {-4.1f, up, 1.9f}, 137.0f, -14.0f},
+        {"Ured", "office", 1, {4.1f, up, 1.9f}, 43.0f, -14.0f},
+        {"Stepeniste", "stairs", 1, {-2.9f, 4.9f, 1.9f}, 52.0f, -28.0f},
+    };
+    return places;
+}
+
+void BuildingScene::SetView(int place) {
+    const int count = static_cast<int>(Places().size());
+    m_place         = (place % count + count) % count;
+    const Place& p  = Places()[static_cast<std::size_t>(m_place)];
     Camera camera(CameraMode::FreeFly);
-    switch (view) {
-        case View::Outside:
-            camera.SetPosition({-11.0f, 14.0f, -24.0f});
-            camera.SetOrientation(66.0f, -28.0f);
-            break;
-        case View::Corridor:
-            camera.SetPosition({-10.4f, 1.6f, 0.0f});
-            camera.SetOrientation(0.0f, -4.0f);
-            break;
-        case View::Stairs:
-            camera.SetPosition({-2.9f, 4.9f, 1.9f});
-            camera.SetOrientation(52.0f, -28.0f);
-            break;
-        case View::Fire:
-            camera.SetPosition({-4.2f, 1.7f, -2.0f});
-            camera.SetOrientation(218.0f, -10.0f);
-            break;
-    }
-    camera.SetFOV(view == View::Outside ? 50.0f : 75.0f);
+    camera.SetPosition(p.eye);
+    camera.SetOrientation(p.yaw, p.pitch);
+    camera.SetFOV(p.storey < 0 ? 50.0f : 75.0f);
     camera.SetClipPlanes(0.05f, 200.0f);
     SetCamera(camera);
     m_cameraFreeFlySpeed = 4.0f;
     m_cameraAnchor       = camera.GetPosition();
-    SetWallsTransparent(view == View::Outside);
+    SetWallsTransparent(p.storey < 0);
+    if (p.storey >= 0) m_newStorey = p.storey;
 }
 
 void BuildingScene::SetWallsTransparent(bool transparent) {
@@ -337,7 +349,7 @@ void BuildingScene::SetWindowView() {
     eye[across] += centre[across] < 0.0f ? -2.5f : 2.5f;
     eye[2 - across] += 3.0f;
     eye.y += 0.4f;
-    SetView(View::Outside);
+    SetView(0);
     const glm::vec3 look   = centre - eye;
     Camera          camera = GetCamera();
     camera.SetPosition(eye);

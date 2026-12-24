@@ -244,6 +244,7 @@ i `BuildingSceneUI.cpp`; klase `SceneObject`, `MousePicker` i dijelovi panela se
 | Okreni, ukloni, odustani | `R`, `Delete`, `Esc` |
 | Dodaj izvor (do 8), ventilator (do 8), namještaj, vlastiti `.obj` | tabovi `Izvori`, `Ventilatori`, `Namjestaj`; novo ide ispred kamere |
 | Prebaci na drugi sprat | odaberi predmet, pa `Sprat` na dnu panela |
+| Pogledaj prostoriju | dugme u dijelu `Prostorije` (svaka soba, hodnik i stepenište na oba sprata), ili `Page Up` / `Page Down` (na Macu `fn` + strelice) |
 | Snimi sliku | `F12` |
 
 Tok podataka: predmeti (metri) -> `SyncSolverParams` prije svakog koraka -> `SmokeParams` (dijelovi kutije, ćelije u sekundi)
@@ -306,6 +307,17 @@ dokaz ubrzanja: GPU program sada i crta drugačije.
    dim izgleda sporiji nego sada, mijenja se D17, još jedna tekstura, a slike s korakom i bez njega ne traju isto. S se ne mijenja.
 5. **Ubrzanje samog koraka** (advekcija, pritisak, prenos prepreka). Jedino ovo podiže S. Najviše posla i svaka izmjena traži provjeru prema CPU-u i
    mjerenje. Prvo izmjeriti po fazama na oba puta, jer se na jačoj grafičkoj usko grlo može promijeniti.
+
+6. **Složenija scena: peć s dimnjakom.** Peć u dnevnoj sobi s vatrom kao izvorom, dimnjak kroz sprat i krov, i zaklopka u panelu: otvorena pušta dim
+   napolje, zatvorena ga vraća u sobu. Kanal mora biti širok bar oko 0,5 m (ćelija je 0,1 m), a prostor simulacije viši za oko 1,6 m, jer sada
+   završava na krovu: 25% više ćelija. Za: jasno pokazuje uzgon i prepreke. Protiv: sporiji korak; zgradu bez dimnjaka treba zadržati za mjerenja.
+7. **Šta još uraditi**, predloženim redom:
+   1. Windows: provjera ispod i S prema CPU-u sa svim nitima. Bez toga nema glavnog rezultata projekta.
+   2. Skaliranje: S za više veličina mreže (64³, 128³, 192³, zgrada), da se vidi od koje veličine se GPU isplati.
+   3. Vrijeme po fazama na oba puta, pa ubrzanje najsporije (tačka 5).
+   4. Zadati toleranciju (tačka 1), pa da `smoke_gpu_compare` sam javi grešku kad je razlika veća.
+   5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.
+   6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
 
 ### Šta treba provjeriti na Windowsu (PC-2)
 

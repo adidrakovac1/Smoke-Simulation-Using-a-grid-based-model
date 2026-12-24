@@ -389,9 +389,12 @@ void BuildingScene::Pointer(const glm::vec2& mouse, bool down, bool blocked) {
     }
 }
 
-// Keys for the selected object.
+// Page Up / Page Down: the previous / next room. The rest is for the selected object.
 void BuildingScene::HandleKeys(IInputProvider& input) {
-    if (m_selected < 0 || input.ShouldBlockKeyboard()) return;
+    if (input.ShouldBlockKeyboard()) return;
+    if (input.IsKeyPressed(GLFW_KEY_PAGE_DOWN)) SetView(m_place + 1);
+    if (input.IsKeyPressed(GLFW_KEY_PAGE_UP)) SetView(m_place - 1);
+    if (m_selected < 0) return;
     Object& object = *m_objects[static_cast<std::size_t>(m_selected)];
     if (input.IsKeyPressed(GLFW_KEY_R) && object.Kind() != Kind::Source) {
         object.yawDegrees = std::remainder(object.yawDegrees + 90.0f, 360.0f);
