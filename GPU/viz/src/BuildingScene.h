@@ -132,9 +132,10 @@ private:
     bool                m_fixedDirty = true, m_restDirty = true, m_inMotion = false;
     double              m_obstacleMs = 0.0;
     float               m_porousDrag = 20.0f, m_porousFilter = 0.0f;
-    // Simulated seconds per real second. Every picture makes a step, and dt follows the time between pictures, so the smoke
-    // moves smoothly and equally fast at every frame rate. Unattended runs keep the fixed dt of buildingParams.
+    // Simulated seconds per real second. There are 30 steps per second at every frame rate (D39, AdvanceFrame), so the
+    // smoke looks the same on every computer. Unattended runs keep the fixed dt of buildingParams.
     float               m_timeSpeed = 1.0f, m_frameTime = 1.0f / 30.0f;  // m_frameTime: seconds, smoothed
+    float               m_savedTime = 0.0f;  // simulated seconds that are not computed yet, see AdvanceFrame()
     bool                m_fixedStep = false;
     static constexpr float kFanTilt = 35.0f;  // degrees: a new fan blows into the smoke under the ceiling
     float               m_demoDt    = 0.0f;  // SMOKE_BUILDING_DT; 0 = the step of buildingParams

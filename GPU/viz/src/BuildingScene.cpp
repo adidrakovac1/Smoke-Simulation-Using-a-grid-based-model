@@ -481,12 +481,17 @@ void BuildingScene::AdvanceFrame(float deltaTime) {
         if (m_demoDt > 0.0f) m_solver->params().dt = m_demoDt;
         return Step();
     }
-    constexpr float longest = 1.0f / 15.0f;  // the step of buildingParams
+    // D39: the step is always 1/30 s, because its length changes how much smoke there is (GPU-008). The time that has
+    // passed is saved up and spent in whole steps, so a frame may have none. Slow motion takes shorter steps instead,
+    // still 30 per second, or the smoke would stand still between them.
+    constexpr float kStep = 1.0f / 30.0f;
     m_frameTime += 0.1f * (std::clamp(deltaTime, 0.001f, 0.2f) - m_frameTime);
-    const float time  = m_timeSpeed * m_frameTime;
+    const float step      = kStep * std::min(m_timeSpeed, 1.0f);
+    m_savedTime          += m_timeSpeed * m_frameTime;
     // At most two steps: when the computer cannot follow, the smoke slows down instead of the picture.
-    const int   steps = time > longest ? 2 : 1;
-    m_solver->params().dt = std::min(time / static_cast<float>(steps), longest);
+    const int   steps     = std::min(static_cast<int>(m_savedTime / step), 2);
+    m_savedTime           = std::min(m_savedTime - static_cast<float>(steps) * step, step);
+    m_solver->params().dt = step;
     for (int n = 0; n < steps; ++n) Step();
 }
 

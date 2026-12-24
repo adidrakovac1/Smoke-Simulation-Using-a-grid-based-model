@@ -339,9 +339,9 @@ ali on više i kruži: u kuhinji sa zadanim ventilatorom zrak je od 1 do 2 m vis
 **Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
 kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.
 
-**Vrijeme (D37).** Prozor računa korak svake slike, a `dt` prati vrijeme između slika (najviše 1/15 s, najviše dva koraka), pa brzina dima ne
-zavisi od FPS-a. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju stalni `dt` = 1/15 s.
-**Izgled ipak zavisi od FPS-a (GPU-008):** poslije istih 20 s u zgradi ima 24 % manje dima s `dt` = 1/60 s nego s 1/15 s, a ispod 1/30 s su razlike manje (još 10 %). Prijedlog je u odjeljku 11, tačka 8.
+**Vrijeme (D37, D39).** Simulacija radi 30 koraka u sekundi sa stalnim `dt` = 1/30 s, bez obzira na FPS. Vrijeme između slika se skuplja i troši u cijelim koracima, najviše dva po slici: ako računar ne stiže, dim uspori.
+Zato iznad 30 FPS neke slike nemaju novi korak (na 60 FPS svaka druga). Za `Brzina vremena` ispod 1x koraka je i dalje 30 u sekundi, ali su kraći. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju `dt` = 1/15 s, osim uz `SMOKE_BUILDING_DT`.
+**Zašto stalan:** dok je `dt` pratio FPS, poslije istih 20 s je u zgradi bilo 24 % manje dima s 1/60 s nego s 1/15 s (GPU-008), pa scena nije izgledala isto na svakom računaru.
 
 **Boje dima.** `Svaki izvor svoja boja` daje svakom izvoru boju koja se bira u panelu. Uz gustinu se nosi još jedno polje (boja puta
 količina, i količina) istom advekcijom, pa se boje miješaju prema količini dima. Dim ispušten dok su boje isključene crta se
@@ -410,8 +410,8 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    PERF_LOG.md, odjeljak 1.
 3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32). Popraviti i CPU ili navesti kao ograničenje? Prijedlog: ograničenje, jer se CPU dio ne mijenja do bodovanja (D28). **D30 i D32 mijenjaju rezultat; Adi ih je potvrdio 2026-12-25**, čeka se Erminova riječ u PR-u #22. CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
-4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa po jednim korakom po slici i kraćim `dt` (odjeljak "Vrijeme"). Za više
-   FPS bi mogla računati korak na svaku drugu sliku, a između prelivati gustinu. Protiv: još jedna tekstura, a slike s korakom i bez njega
+4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa 30 koraka u sekundi (D39, odjeljak "Vrijeme"). Između
+   koraka bi se mogla prelivati gustina. Protiv: još jedna tekstura, a slike s korakom i bez njega
    ne traju isto. S se ne mijenja.
 5. **Ubrzanje samog koraka** (advekcija, pritisak, prenos prepreka). Jedino ovo podiže S. Najviše posla i svaka izmjena traži provjeru prema CPU-u i
    mjerenje. Prvo izmjeriti po fazama na oba puta, jer se na jačoj grafičkoj usko grlo može promijeniti.
@@ -427,8 +427,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.
    6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
 
-8. **Stalan `dt` u prozoru zgrade?** (Erminov prijedlog, GPU-008.) Prijedlog: stalnih 1/30 s uz akumulator vremena, pa izgled ne zavisi od računara. Protiv: iznad 30 FPS neke slike
-   nemaju novi korak, pa bez prelivanja gustine kretanje može trzati (isto kao tačka 4). Mijenja D37.
+8. ~~Stalan `dt` u prozoru zgrade~~ uvedeno: 1/30 s (D39). Ostaje da se na računaru s više od 30 FPS vidi trza li kretanje; ako trza, prelivati gustinu između dva koraka (tačka 4).
 
 ### Šta treba provjeriti na Windowsu (PC-2)
 

@@ -76,7 +76,7 @@ void BuildingScene::DrawPanel() {
         tab("Namjestaj", [&] { DrawFurnitureTab(); });
         tab("Simulacija", [&] {
             smokeviz::DrawSimulationParams(m_solver->params());
-            ImGui::TextDisabled("dt se racuna iz brzine vremena (tab Izvori).");
+            ImGui::TextDisabled("dt je stalno 1/30 s; kraci je samo za brzinu vremena ispod 1x (tab Izvori).");
             ImGui::SliderFloat("Blijedjenje (1/s)", &m_fadeRate, 0.0f, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextDisabled("Blijedi kad je prozor otvoren i svi izvori ugaseni.");
             ImGui::Text("Prepreke: %.1f ms pri zadnjoj promjeni", m_obstacleMs);

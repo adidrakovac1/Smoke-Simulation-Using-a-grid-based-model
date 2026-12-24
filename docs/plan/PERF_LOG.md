@@ -1597,3 +1597,17 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Zašto kraće nego u GPU-010** (20,92 ms): tada je Mac bio u Low Power Modu, a uz to su radili i drugi prozori simulacije. Zato je „prije“ izmjereno ponovo.
 - **Prozor zgrade:** priprema mreže prije `setObstacles` traje oko 0,5 ms (jedno pokretanje), pa tu nije mijenjano ništa.
 - **Nije izmjereno:** put `compute` i PC-2, gdje je `setObstacles` trajao 11 do 14 ms.
+
+### GPU-012: stalan korak od 1/30 s u prozoru zgrade (D39, izgled, ne brzina)
+
+- **Provjera:** 2026-12-25, PC-1, `smoke_gpu_viz` bez miša, `SMOKE_BUILDING_LOG=1`, prosjek preko 23 do 26 s. Nije mjerenje po protokolu (1 do 2 pokretanja).
+
+| Pogled | Verzija | Slika/s | Koraka/s |
+| :--- | :--- | ---: | ---: |
+| izvana | `dt` prati FPS | 32,4 i 32,2 | 32,4 i 32,2 |
+| izvana | stalan `dt` | 35,1 i 38,4 | 29,9 i 30,0 |
+| hodnik | `dt` prati FPS | 28,2 | 28,2 |
+| hodnik | stalan `dt` | 26,5 | 29,9 |
+
+- **Zaključak:** korak je 30 puta u sekundi i iznad i ispod 30 FPS. U hodniku zato ima nešto manje slika. S se ne mijenja.
+- **Nije provjereno:** trza li kretanje na 60 i više FPS (PC-2).
