@@ -74,24 +74,25 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti]` pokreće četiri scenarija
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu]` pokreće četiri scenarija
 na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
 (L1 oko 0,45). SOR ovdje radi po CPU pravilu (`--sor cpu`, zadano), jer GPU inače preskače ćelije zida (D32). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
 
-**S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-005):
+**S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-007; 32³ je mjeren samo prije D36, S = 0,30 do 0,69):
 
 | Mreža | Ćelija | S, Jacobi | S, SOR | S, prepreke i ventilator |
 | :--- | ---: | ---: | ---: | ---: |
-| 32³ | 0,03 mil. | 0,69 | 0,33 | 0,30 |
-| 64³ | 0,26 mil. | 1,12 | 0,91 | 0,73 |
-| 96³ | 0,88 mil. | 1,69 | 1,63 | 1,56 |
-| 128³ | 2,10 mil. | 1,58 | 1,62 | 1,51 |
-| 192³ | 7,08 mil. | 1,20 | 1,84 | 1,61 |
-| zgrada | 2,95 mil. | – | – | **1,73** |
+| 64³ | 0,26 mil. | 1,04 | 0,82 | 0,76 |
+| 96³ | 0,88 mil. | 1,88 | 1,82 | 1,74 |
+| 128³ | 2,10 mil. | 1,69 | 2,15 | 1,99 |
+| 192³ | 7,08 mil. | 1,16 | 2,32 | 2,04 |
+| zgrada | 2,95 mil. | – | – | **2,25** |
 
-**Vrijeme po fazama** (`--faze cekanje`, 10 krugova; PERF_LOG.md, GPU-006):
+**Za S se CPU i GPU mjere odvojeno** (`--samo gpu`, pa `--samo cpu`): kad se smjenjuju, na M4 usporavaju jedno drugo (GPU-007).
+
+**Vrijeme po fazama prije D36** (`--faze cekanje`, 10 krugova; PERF_LOG.md, GPU-006). Poslije D36 je pritisak 5,33 ms, ostalo je približno isto (GPU-007):
 
 | Faza (zgrada, put `fragment`) | ms | Udio u zbiru |
 | :--- | ---: | ---: |
@@ -218,6 +219,19 @@ za sve metode. U `smoke_gpu_viz` se metoda bira u prozoru "GPU postavke", posebn
 kutija kreću sa SOR-om, zgrada s multigridom i jednim ciklusom. U `GpuSolver` je zadana metoda iz `SmokeParams`, da
 poređenje s CPU-om ostane isto. CPU nema multigrid, pa se on provjerava preko ostatka (`smoke_gpu_check`).
 
+### Red-black SOR u pakovanim teksturama (D36)
+
+**Šta je to.** Isti red-black SOR (MATH.md 5.1), drugačije spremljen. Crvene i crne ćelije imaju svaka svoju teksturu, a jedan RGBA teksel drži četiri ćelije iste boje, jednu iznad druge po z
+(`shaders/sor_layout.glsl`). Prolaz zato radi samo na ćelijama koje mijenja, a za četiri ćelije čita susjede odjednom.
+
+**Koraci:** `sor_pack` (pritisak i divergencija u pakovani oblik), 6 × `sor_sweep` za crvene i crne, `sor_unpack` (nazad u punu teksturu, koju čita gradijent). `sor_walls` jednom po promjeni prepreka zapiše koje
+su ćelije zid i gdje im je zrak.
+
+**Zašto nema posebnog prolaza za zidove:** ćelija zida uzima prosjek zraka oko sebe, a to su uvijek ćelije druge boje. Crna to računa u svom prolazu, a crvena na početku idućeg crvenog. Rezultat je isti do na zaokruživanje.
+
+**Učinak** (PC-1, GPU-007): pritisak u zgradi 9,86 → 5,33 ms, cijeli korak 20,77 → 16,12 ms. Na 64³ bez prepreka je sporije. Isključuje se sa `PressureSettings::packedSor = false` ili `--pakovano ne`. Zgrada u
+`smoke_gpu_viz` kreće s multigridom, pa tu dobitak važi tek kad se u `GPU postavke` izabere SOR.
+
 ## 7. Zgrada na dva sprata (D31)
 
 Scena samo za GPU verziju: požar u kuhinji u prizemlju. `smoke_gpu_viz` kreće s njom (tipka `3`).
@@ -230,7 +244,7 @@ Scena samo za GPU verziju: požar u kuhinji u prizemlju. `smoke_gpu_viz` kreće 
   i prepreke, pa ista scena radi i na CPU-u: `smoke_gpu_compare --scena zgrada`.
 - Vrata su do plafona, kao u kući (D23). S nadvratnikom na 2,2 m dim nije izašao iz sobe.
 
-**GPU prema CPU-u** (PC-1, 10 krugova, GPU-005): medijan koraka 35,67 ms na CPU-u s 10 niti i 20,63 ms na GPU-u, **S = 1,73**. Prema jednoj niti je 5,22.
+**GPU prema CPU-u** (PC-1, 10 krugova, GPU-007): medijan koraka 36,25 ms na CPU-u s 10 niti i 16,12 ms na GPU-u, **S = 2,25**. Prema jednoj niti je 8,81.
 Raniji broj 9,36 (jedno pokretanje) se nije ponovio.
 
 **SOR uz zidove gubi dim.** Ukupna količina dima (zbir gustine) poslije 300 koraka, ista scena:
@@ -366,7 +380,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 7. **Šta još uraditi**, predloženim redom:
    1. Windows: provjera ispod i S prema CPU-u sa svim nitima. Bez toga nema glavnog rezultata projekta.
    2. Skaliranje: na PC-1 urađeno (GPU-005); ponoviti na PC-2.
-   3. Vrijeme po fazama: na PC-1 (`fragment`) urađeno (GPU-006), najsporiji je pritisak. Ponoviti na PC-2 (`compute`), pa ubrzati (tačka 5).
+   3. Vrijeme po fazama: na PC-1 (`fragment`) urađeno (GPU-006), pritisak je bio najsporiji i ubrzan je (D36, GPU-007). Ponoviti na PC-2 (`compute`), pa odlučiti o daljem ubrzanju (tačka 5).
    4. Zadati toleranciju (tačka 1), pa da `smoke_gpu_compare` sam javi grešku kad je razlika veća.
    5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.
    6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
@@ -378,8 +392,9 @@ Put `compute` nikad nije pokrenut: shaderi su samo prevedeni alatom `glslang`, b
 1. `smoke_gpu_check` završi s kodom 0 i ispiše oba puta (`compute` i `fragment`).
 2. `smoke_gpu_compare --put compute` i `--put fragment`: relativna L1 razlika reda 1e-5, kao na PC-1, bez NaN.
 3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; svih 13 vrata, procjep, prozori i pogled odozgo.
-4. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
-5. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
+4. Oba puta na istoj kartici: `smoke_gpu_compare --scena zgrada --koraci 200 --samo gpu --put compute`, pa `--put fragment`.
+5. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
+6. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`, sa `--samo gpu` i `--samo cpu`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
 
 ## 12. Struktura foldera
 

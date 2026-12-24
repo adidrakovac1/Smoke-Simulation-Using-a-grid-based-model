@@ -1441,3 +1441,45 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **S u zgradi** je ovdje 1,65 bez mjerenja faza (GPU-005: 1,73, ali s 30 koraka umjesto 60).
 - **Procjena, nije izmjereno:** ako bi pritisak trajao upola kraće, korak zgrade bi bio oko 16 do 17 ms, a S oko 2,0 do 2,2. Da pritisak ne traje ništa, S bi bio oko 2,7 do 3,0.
 - **Nije izmjereno:** put `compute`, PC-2, divergencija odvojeno od gradijenta.
+
+### GPU-007: red-black SOR u pakovanim teksturama (D36)
+
+- **Hipoteza:** pritisak je najsporija faza (GPU-006), a svaki prolaz radi na cijeloj teksturi iako mijenja pola ćelija. Ako svaka boja ima svoju teksturu, s 4 ćelije u
+  jednom tekselu, i ako produženje u zidove uđe u iste prolaze, GPU čita i piše manje, pa pritisak treba biti kraći uz isti rezultat.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, na punjaču, Low Power Mode isključen, kod `615b17b`. CPU: `GPU/build-omp` (10 niti) i `GPU/build` (1 nit).
+  10 krugova poslije zagrijavanja, u krugu redom GPU prije i sada (redoslijed se mijenja), pa CPU. GPU i CPU se mjere **odvojeno** (`--samo gpu`, `--samo cpu`).
+  Koraci GPU / CPU: 100 / 40 (192³: 50 / 20, zgrada: 200 / 60, jedna nit: 30, na 128³ 20), prva petina se ne računa. „Prije“ je `--pakovano ne`. SOR po CPU pravilu.
+
+| Mreža | Scenarij | CPU 10 niti, ms (min do max) | GPU prije, ms (min do max) | GPU sada, ms (min do max) | GPU prije / sada | S prije | S sada | Δ prema 10 niti |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64³ | Jacobi, 40 it. | 7,49 (7,46 do 7,61) | 7,17 (7,13 do 7,26) | 7,19 (7,09 do 7,26) | 1,00 | 1,04 | **1,04** | 4,0% |
+| 64³ | SOR, 6 it. | 3,11 (3,08 do 3,40) | 3,24 (3,21 do 3,26) | 3,78 (3,76 do 3,81) | 0,86 | 0,96 | **0,82** | -21,5% |
+| 64³ | SOR, prepreke i ventilator | 3,44 (3,39 do 3,53) | 4,68 (4,62 do 4,72) | 4,52 (4,50 do 4,55) | 1,04 | 0,74 | **0,76** | -31,4% |
+| 64³ | SOR, pomična prepreka | 3,44 (3,39 do 3,48) | 4,64 (4,61 do 4,70) | 4,76 (4,73 do 4,83) | 0,97 | 0,74 | **0,72** | -38,7% |
+| 96³ | Jacobi, 40 it. | 16,62 (16,25 do 16,83) | 8,75 (8,68 do 8,89) | 8,82 (8,69 do 8,96) | 0,99 | 1,90 | **1,88** | 46,9% |
+| 96³ | SOR, 6 it. | 8,79 (8,23 do 11,00) | 4,74 (4,72 do 4,97) | 4,83 (4,78 do 5,00) | 0,98 | 1,86 | **1,82** | 45,1% |
+| 96³ | SOR, prepreke i ventilator | 10,09 (9,67 do 10,64) | 6,31 (6,29 do 6,73) | 5,79 (5,71 do 5,82) | 1,09 | 1,60 | **1,74** | 42,6% |
+| 96³ | SOR, pomična prepreka | 10,21 (9,90 do 10,57) | 6,33 (6,31 do 6,37) | 6,03 (5,95 do 6,06) | 1,05 | 1,61 | **1,69** | 41,0% |
+| 128³ | Jacobi, 40 it. | 31,14 (28,92 do 32,00) | 20,04 (18,10 do 23,25) | 18,42 (18,08 do 19,39) | 1,09 | 1,55 | **1,69** | 40,8% |
+| 128³ | SOR, 6 it. | 18,80 (17,84 do 19,31) | 11,13 (10,23 do 11,62) | 8,75 (8,66 do 8,82) | 1,27 | 1,69 | **2,15** | 53,4% |
+| 128³ | SOR, prepreke i ventilator | 23,11 (21,80 do 23,86) | 14,84 (13,82 do 15,09) | 11,64 (11,40 do 11,67) | 1,27 | 1,56 | **1,99** | 49,6% |
+| 128³ | SOR, pomična prepreka | 22,34 (21,90 do 22,66) | 14,03 (13,92 do 14,28) | 11,68 (11,59 do 11,77) | 1,20 | 1,59 | **1,91** | 47,7% |
+| 192³ | Jacobi, 40 it. | 76,33 (68,65 do 80,65) | 64,95 (56,83 do 70,13) | 65,93 (56,77 do 70,87) | 0,99 | 1,18 | **1,16** | 13,6% |
+| 192³ | SOR, 6 it. | 63,87 (58,06 do 67,24) | 34,25 (31,93 do 35,66) | 27,55 (27,22 do 28,55) | 1,24 | 1,87 | **2,32** | 56,9% |
+| 192³ | SOR, prepreke i ventilator | 75,22 (70,75 do 78,64) | 46,77 (44,05 do 48,13) | 36,95 (36,39 do 38,00) | 1,27 | 1,61 | **2,04** | 50,9% |
+| 192³ | SOR, pomična prepreka | 74,57 (73,26 do 76,14) | 44,63 (44,00 do 45,22) | 36,92 (36,73 do 37,83) | 1,21 | 1,67 | **2,02** | 50,5% |
+| zgrada | SOR, požar i vrata | 36,25 (33,98 do 37,50) | 20,77 (19,85 do 21,48) | 16,12 (15,91 do 16,42) | 1,29 | 1,75 | **2,25** | 55,5% |
+
+- **Zgrada:** pritisak 9,86 (9,14 do 10,32) → 5,33 (5,24 do 5,40) ms (`--faze cekanje`), 1,85 puta kraće; cijeli korak 1,29 puta kraći. **S = 2,25** prema 10 niti i **8,81** prema jednoj niti (142,09 (141,40 do 144,84) ms).
+- **S zavisi i od CPU-a:** u ovoj sesiji je CPU u zgradi bio 36,25 ms (raspon do 37,50), a u sesiji sat ranije, istog CPU koda, 33,84 ms. S tim bi S bio 2,10, pa ga treba čitati kao 2,1 do 2,25.
+- **Hipoteza je potvrđena od 128³.** Na 96³ je dobitak do 9 %, a na 64³ je SOR bez prepreka sporiji (0,86): cijena pakovanja i raspakivanja je tu veća od uštede. Jacobi se nije mijenjao, a na 128³ mu se
+  medijani razlikuju 9 %, pa je to mjera šuma.
+- **Tačnost:** pakovano prema starom najviše 4,1e-6 gustine (najveća 3,33) na dvije mreže, oba pravila zida, sa i bez pomične prepreke (`smoke_gpu_check`). Prema CPU-u: L1 najviše 3,0e-5 na 64³ poslije 100
+  koraka, u zgradi 1,5e-6 poslije 10. Provjereno istim programom prije i poslije mjerenja.
+- **Međukorak, samo odvojene boje (jedna ćelija po tekselu):** 10 krugova uz smjenjivanje CPU-a i GPU-a: pritisak u zgradi 10,06 → 7,69 ms, korak 21,44 → 20,46 ms. Zamijenjen pakovanjem, kod nije sačuvan.
+- **Zašto `--samo`:** kad se CPU i GPU smjenjuju u istom programu, brži pritisak usporava ostale faze (sile 4,8 → 6,3 ms) i CPU (34 → 40 ms), pa korak ostaje oko 20,5 ms. Uzrok nije ispitan; moguće je da
+  sistem spusti takt. Stara verzija daje isto na oba načina (oko 21 ms), pa brojevi iz GPU-005 ostaju uporedivi.
+- **Šta nije prihvaćeno, 16-bitna polja** (`RGBA16F` umjesto `RGBA32F` za brzinu i pakovani pritisak): korak zgrade 10,71 ms (10,66 do 10,76), ali L1 prema CPU-u poslije 10 koraka je 1,0e-2 umjesto 1,5e-6.
+  Upola manje podataka tako mnogo ubrza korak, pa je vjerovatno da GPU na M4 najviše čeka memoriju, koju dijeli s CPU-om.
+- **Greška u postupku:** taj 16-bitni program je prvo greškom izmjeren kao rezultat (S = 3,16), jer `make` nije ponovo preveo fajlove vraćene u istoj sekundi. Otkriveno provjerom tačnosti; mjerenje je ponovljeno.
+- **Nije izmjereno:** put `compute` i PC-2.

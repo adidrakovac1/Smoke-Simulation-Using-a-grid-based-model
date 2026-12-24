@@ -275,6 +275,7 @@ izabran način bez preuzimanja s interneta. D8 je dodana istog dana.
 | D33 | GPU: zgrada se uređuje kao kuća (2026-12-24, Adi) | Namještaj, izvori i ventilatori u zgradi se dodaju, pomjeraju mišem i brišu, s panelom iz menija `Smoke` (kao D22 do D25). Kod kuće je prilagođen u `GPU/viz/`, `Integration/` se ne mijenja (`GPU/README.md`, odjeljak 8) |
 | D34 | GPU: brže crtanje dima (2026-12-24, Adi) | Samo crtanje u `GPU/viz/`: dim u pola širine i visine, i svjetlo jednom po ćeliji umjesto za svaki uzorak zraka. Oboje se isključuje u prozoru `GPU postavke`. Korak simulacije i S se ne mijenjaju; FPS CPU i GPU programa se ne poredi kao ubrzanje. Predloženo za tim: rjeđi korak simulacije (mijenja D17) i ubrzanje samog koraka (`GPU/README.md`, odjeljak 11) |
 | D35 | GPU: vrata, procjepi i pogled odozgo (2026-12-24, Adi) | Samo u `GPU/`: klizna vrata na svakoj sobi zgrade; zatvorena puštaju malo dima kroz procjep koji nije dio protoka zraka, nego razmjena dima vođena uzgonom, iznad sredine vrata; pogled odozgo za svaki sprat. `GPU/README.md`, odjeljak 10. |
+| D36 | GPU: red-black SOR u pakovanim teksturama (2026-12-24, Adi) | Samo u `GPU/`: jedna tekstura po boji i četiri ćelije u jednom tekselu; produženje u zidove je u istim prolazima. Isti rezultat do na zaokruživanje, korak zgrade 1,29 puta kraći na PC-1 (GPU-007). 16-bitna polja su brža, ali nisu prihvaćena zbog tačnosti. `GPU/README.md`, odjeljak 6. |
 
 ---
 
