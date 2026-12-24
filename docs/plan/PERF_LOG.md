@@ -1532,7 +1532,7 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
   Prije je ugašen ventilator prolazio kroz dim bez ikakvog traga. S kućištem je u hodniku poslije 400 koraka (prvi ventilator, miruje) 11 987 dima umjesto 13 395.
 - **Radijus i rub mlaza (D38):** isto stanje, nagib 35°, 3 s, po jedno pokretanje. „Staro“ je CPU pravilo, a „novo“ gleda zaklon od sredine ventilatora. Pomjeren dim:
 
-| Mjesto | Radijus | Staro | Novo | Novo, `rimBoost` 1 | Novo, `rimBoost` 3 (zadržano) | Novo, `rimBoost` 8 |
+| Mjesto | Radijus | Staro | Novo | Novo, `rimBoost` 1 | Novo, `rimBoost` 3 | Novo, `rimBoost` 8 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | kuhinja, prema vatri | 0,5 m | 46 191 | 45 797 | 51 777 | 58 399 | 60 933 |
 | kuhinja, prema vatri | 1,0 m | 93 193 | 95 989 | 104 104 | 115 472 | 116 603 |
@@ -1543,6 +1543,18 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 | istočna soba, od izvora | 0,5 m | 11 389 | 11 164 | 12 023 | 12 876 | nije izmjereno |
 
   Sama popravka zaklona vidi se samo u uglu s radijusom 1,5 m (+13 %); drugdje je razlika do 5 % u oba smjera. Dnevna soba nije izmjerena, serija je prekinuta.
+- **Kruženje dima (2026-12-25):** kuhinja od početka, vatra i ventilator iza nje, dt 1/30, poslije 20 s, po jedno pokretanje. Vrtnja je zbir momenta brzine oko sredine sobe podijeljen najvećim mogućim (0 = nema kruženja, 1 = sve u istom smjeru).
+  „Sada“ je zaklon od sredine i `rimBoost` 3.
+
+| Ventilator | Vrtnja 0 do 1 m | Vrtnja 1 do 2 m | Brzina zraka 1 do 2 m, m/s |
+| :--- | ---: | ---: | ---: |
+| isključen | 0,01 | 0,02 | 0,15 |
+| zadani (0,3 m), staro | 0,13 | 0,31 | 0,34 |
+| zadani (0,3 m), sada | 0,30 | 0,37 | 0,49 |
+| radijus 1,0 m, staro | 0,53 | 0,70 | 1,38 |
+| radijus 1,0 m, sada | 0,69 | 0,76 | 1,71 |
+
+  Zato `rimBoost` nije više stalno 3, nego klizač `Jaci rub` u prozoru zgrade, zadano 0.
 
 ### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
 

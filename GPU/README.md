@@ -333,7 +333,8 @@ ventilatore, a dugme `Nagni u dim` isto uradi postojećem. Prvi ventilator ostaj
 jednako gust, ni jak mlaz se ne vidi.
 
 **Širok mlaz (D38, `smokegpu/FanJet.h`, samo prozor zgrade).** CPU pravilo gleda zaklon od odgovarajuće tačke lica ventilatora; uz zid je ona kod velikog radijusa u samom zidu, pa dio mlaza ne duva. Ovdje se gleda
-od sredine. Uz to se zrak na rubu ubrzava 4 puta brže nego u sredini (`rimBoost` = 3), jer je rub inače dosta sporiji. Zajedno pomjere 12 do 26 % više dima.
+od sredine. Uz to klizač `Jaci rub` (tab `Ventilatori`, `rimBoost`, 0 do 3, za sve ventilatore) brže ubrzava zrak na rubu, koji je inače dosta sporiji. Sa 3 se pomjeri 12 do 26 % više dima,
+ali on više i kruži: u kuhinji sa zadanim ventilatorom zrak je od 1 do 2 m visine 0,49 umjesto 0,34 m/s. Zato je zadano 0 (GPU-009).
 
 **Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
 kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.

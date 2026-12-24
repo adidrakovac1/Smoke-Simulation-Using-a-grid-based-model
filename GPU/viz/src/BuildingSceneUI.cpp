@@ -322,6 +322,9 @@ void BuildingScene::DrawFansTab() {
     ImGui::EndDisabled();
     DrawNewPlace();
     ImGui::Checkbox("Prikazi domet svih", &m_showFanReach);
+    // Up to 3: more moves hardly more smoke (GPU-009).
+    ImGui::SliderFloat("Jaci rub (svi)", &m_rimBoost, 0.0f, 3.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Koliko jako duvaju ivice mlaza. Vise pomjera vise dima, ali on vise i kruzi po sobi.");
     ImGui::TextWrapped("Plavi konus je mlaz (odabrani ga uvijek pokazuje). Dim je pod plafonom, pa ventilator koji duva vodoravno "
                        "pomjera zrak ispod njega: nagni ga gore da zahvati dim.");
     int number = 0, removeIndex = -1;

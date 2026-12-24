@@ -149,6 +149,7 @@ private:
     glm::vec2 m_dragOffset{0.0f};
     float     m_dragHeight = 0.0f, m_moveSpeedLimit = 2.0f;  // m/s of simulated time
     glm::vec3 m_moveTarget{0.0f};
+    float     m_rimBoost = 0.0f;  // FanJet::rimBoost of every fan (D38)
 
     // Drawing
     smokeviz::Texture3D          m_densityTexture;

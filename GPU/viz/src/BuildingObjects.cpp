@@ -479,6 +479,11 @@ void BuildingScene::CheckEditing() {
     SyncSolverParams();
     expect(p.fanCount == smoke::kMaxFans && std::abs(p.fans[static_cast<std::size_t>(smoke::kMaxFans - 1)].dirZ) > 0.9f, "fans up to the limit, aimed at a door");
     expect(solid() > cells, "fans are obstacles");
+    const float rim = m_rimBoost;
+    m_rimBoost      = 2.0f;
+    Step();
+    expect(smoke::gpuSceneSettings().fanJet.rimBoost == 2.0f, "the strength of the rim is given to the solver");
+    m_rimBoost = rim;
     for (auto& o : m_objects) o->fan.solid = false;
     expect(solid() < cells, "sources and fans without a solid body are none");
     for (auto& o : m_objects) o->fan.solid = true;
