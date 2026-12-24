@@ -717,31 +717,38 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     // The box around every cell that is not what it was, or that moves: a moving cell has a new velocity.
     int  lo[3] = {s.grid.nx, s.grid.ny, s.grid.nz}, hi[3] = {0, 0, 0};
     bool changed = false;
-    const std::vector<std::uint8_t>& old = s.cells;  // empty: there were no obstacles
+    const std::vector<std::uint8_t> nothing(s.cells.empty() ? static_cast<std::size_t>(s.grid.nx) : 0, 0);
+    const bool marks = grid.hasMoving();
     for (int k = 1; k <= s.grid.nz; ++k)
-        for (int j = 1; j <= s.grid.ny; ++j)
+        for (int j = 1; j <= s.grid.ny; ++j) {
+            // Without branches, so that the compiler can use SIMD: this loop visits the whole grid.
+            std::uint8_t* const row  = next.data() + s.cellIndex(1, j, k);
+            unsigned            bits = 0;
             for (int i = 1; i <= s.grid.nx; ++i) {
-                std::uint8_t       cell = static_cast<std::uint8_t>(grid.at(i, j, k));
-                const std::size_t  c = s.cellIndex(i, j, k);
-                const std::uint8_t was = old.empty() ? std::uint8_t{0} : old[c];
-                if (cell == 0 && was == 0) continue;
-                any = any || cell != 0;
-                if (cell == kSolid && grid.isMoving(i, j, k)) {
-                    cell |= kMovingBit;
-                    moves = true;
-                } else if (grid.at(i, j, k) == CellType::Porous && grid.isMoving(i, j, k)) {
-                    gaps = true;
-                    cell = kSolid | kGapBit;  // see Gap in GpuSolver.h
-                }
-                next[c] = cell;
-                changed = changed || cell != was;
-                if (cell == was && (cell & kMovingBit) == 0) continue;
+                const unsigned type   = static_cast<unsigned>(grid.at(i, j, k));
+                const unsigned marked = marks && grid.isMoving(i, j, k) ? 1u : 0u;
+                const unsigned moving = marked & unsigned(type == kSolid);
+                const unsigned gap    = marked & unsigned(type == static_cast<unsigned>(CellType::Porous));  // see Gap.h
+                const unsigned cell   = gap ? unsigned(kSolid | kGapBit) : type | (moving ? unsigned(kMovingBit) : 0u);
+                row[i - 1] = static_cast<std::uint8_t>(cell);
+                bits |= cell;
+            }
+            any   = any || bits != 0;
+            moves = moves || (bits & kMovingBit) != 0;
+            gaps  = gaps || (bits & kGapBit) != 0;
+            const std::uint8_t* const was = s.cells.empty() ? nothing.data() : s.cells.data() + s.cellIndex(1, j, k);
+            const bool same = std::equal(row, row + s.grid.nx, was);
+            changed = changed || !same;
+            if (same && (bits & kMovingBit) == 0) continue;
+            for (int i = 1; i <= s.grid.nx; ++i) {
+                if (row[i - 1] == was[i - 1] && (row[i - 1] & kMovingBit) == 0) continue;
                 const int at[3] = {i, j, k};
                 for (int a = 0; a < 3; ++a) {
                     lo[a] = std::min(lo[a], at[a]);
                     hi[a] = std::max(hi[a], at[a]);
                 }
             }
+        }
     if (!any) {
         clearObstacles();
         return true;
