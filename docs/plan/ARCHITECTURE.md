@@ -51,7 +51,8 @@ Smoke-Simulation-Using-a-grid-based-model/
 ├── CLAUDE.md                  pravila za Claude CLI (čita ga automatski)
 ├── README.md
 ├── docs/
-│   ├── *.pdf                  literatura (već postoji)
+│   ├── CPU_literatura/        radovi za CPU dio (PDF)
+│   ├── GPU_literatura/        radovi za GPU dio (PDF i README.md s pregledom)
 │   ├── Windows_Setup_Uputstvo.pdf
 │   ├── plan/                  ovi dokumenti (uključujući OPTIMIZATION.md i PERF_LOG.md)
 │   └── reference/
