@@ -28,6 +28,20 @@ koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
 `docs/plan/TODO/MOBS_HANDOFF.md`. Za novi rad prvo predloži plan. Najvažnije pravilo objašnjavanja ispod vrijedi
 i dalje: Ermin uči.
 
+## Sljedeći zadatak (PC-1, Mac; planirano za 2026-12-25)
+
+**Izmjeriti vrijeme GPU koraka po fazama.** Još nije urađeno. Pokreće se na Macu (PC-1), kad Adi kaže da je računar slobodan.
+
+1. U `GPU/apps/gpu_compare` dodati ispis vremena po fazama; mjerač već postoji (`GPU/src/StageTimer.h`). CPU kod se ne mijenja.
+2. Mjeriti zgradu (`--scena zgrada`) i 128³: 10 krugova poslije zagrijavanja, medijan/minimum/maksimum, put `fragment`. CPU za poređenje je
+   gradnja sa svim nitima, `GPU/build-omp` (`libomp`, 10 niti), ne `GPU/build` (jedna nit).
+3. Provjeriti da zbir faza približno odgovara cijelom koraku; samo mjerenje faza može usporiti korak.
+4. Upisati kao GPU-006 u `PERF_LOG.md` i `perf/results.csv`, i dodati u PR #22.
+5. **Ne ubrzavati ništa prije toga.** Najsporiju fazu i prijedlog reći korisniku, pa čekati odluku.
+
+Polazna tačka (GPU-005): zgrada S = 1,73 prema 10 niti; stari broj 9,36 ne koristiti. PR #22 se **ne spaja na `main`** prije nego
+izađe bodovanje prvog dijela projekta. Kad je zadatak gotov, obrisati ovaj odjeljak.
+
 ## Gdje je šta
 
 - `Renderer/`: **tuđi kod** (OpenGL forward renderer prethodnog tima). Mijenja se samo prema odluci D13 i popisu u
