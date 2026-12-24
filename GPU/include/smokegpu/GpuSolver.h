@@ -86,6 +86,8 @@ public:
     /// setObstacles works only on the box around the cells that changed. false = on the whole grid, the version before
     /// D38: the same result, slower, only to compare the two.
     void setObstaclesByRegion(bool on);
+    /// The gradient and the velocity of the solid cells in one pass. false = in two passes, only to compare the two.
+    void setFusedPasses(bool on);
     bool hasObstacles() const;
 
     /// The density as an OpenGL 3D texture (GL_R32F, interior cells only, linear filtering), for drawing without

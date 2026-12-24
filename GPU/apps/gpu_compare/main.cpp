@@ -1,7 +1,7 @@
 // smoke_gpu_compare (G3, GPU/README.md): runs the same scenario on the CPU reference (Solver/) and on the GPU and
 // prints how far apart the results are, and how long a step takes on each.
 //
-//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele]
+//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele] [--spojeno da|ne]
 //
 // --scena zgrada runs only the building (D31) on its own grid; its fire door starts to close after a third of the steps.
 // --sor gpu: red-black SOR as the GPU version really runs it, without the solid cells (D32). The default here is the rule
@@ -168,7 +168,7 @@ Difference compare(const smoke::DensityView& a, const smoke::DensityView& b) {
 
 bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke::gpu::GpuPath path,
          const smoke::gpu::PressureSettings& pressure, smoke::gpu::StageTiming timing,
-         bool withCpu, bool withGpu, bool withCopy, bool byRegion) {
+         bool withCpu, bool withGpu, bool withCopy, bool byRegion, bool fused) {
     smoke::SolverConfig config;
     config.grid    = grid;
     config.params  = scenario.params;
@@ -177,6 +177,7 @@ bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke
     smoke::gpu::GpuSolver gpu(grid, scenario.params, path);
     gpu.pressure() = pressure;
     gpu.setObstaclesByRegion(byRegion);
+    gpu.setFusedPasses(fused);
     const bool waits = timing == smoke::gpu::StageTiming::Wait, queries = timing == smoke::gpu::StageTiming::Queries;
     gpu.setStageTiming(waits ? smoke::gpu::StageTiming::Off : timing);
 
@@ -300,7 +301,7 @@ Scenario buildingScenario(int steps) {
 
 struct Options {
     int         steps = 100, n = 64;
-    bool        building = false, withCpu = true, withGpu = true, withCopy = false, byRegion = true;
+    bool        building = false, withCpu = true, withGpu = true, withCopy = false, byRegion = true, fused = true;
     std::string path;  // empty: the best one of this computer
     smoke::gpu::PressureSettings pressure;
     smoke::gpu::StageTiming      timing = smoke::gpu::StageTiming::Off;
@@ -337,6 +338,7 @@ bool readOptions(int argc, char** argv, Options& o) {
         else if (name == "--pakovano") ok = either("da", "ne", o.pressure.packedSor);
         else if (name == "--kopija") ok = either("da", "ne", o.withCopy);
         else if (name == "--prepreke") ok = either("dio", "cijele", o.byRegion);
+        else if (name == "--spojeno") ok = either("da", "ne", o.fused);
         else if (name == "--samo") {
             ok = either("cpu", "gpu", o.withCpu);
             o.withGpu = !o.withCpu;
@@ -380,7 +382,7 @@ int main(int argc, char** argv) {
     std::printf("%s | OpenGL %s | put %s\n", context.info().renderer.c_str(), context.info().version.c_str(),
                 smoke::gpu::pathName(path));
     const auto runOne = [&](const Scenario& s, const smoke::GridSize& grid) {
-        return run(s, grid, o.steps, path, o.pressure, o.timing, o.withCpu, o.withGpu, o.withCopy, o.byRegion);
+        return run(s, grid, o.steps, path, o.pressure, o.timing, o.withCpu, o.withGpu, o.withCopy, o.byRegion, o.fused);
     };
     try {
         if (o.building) return runOne(buildingScenario(o.steps), smoke::scenes::buildingGrid(0.1f)) ? 0 : 1;

@@ -74,7 +74,7 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele]` pokreće četiri scenarija
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele] [--spojeno da|ne]` pokreće četiri scenarija
 na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
@@ -87,6 +87,8 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 - **`setObstacles` radi samo oko promjene (D38, GPU-011).** CPU nađe kvadar oko ćelija koje su se promijenile ili se kreću, uz rub od dvije ćelije. Samo se on šalje na GPU i samo u njemu rade shaderi; van
   njega je zadnji korak već ostavio iste vrijednosti. Rezultat je isti bit po bit. U zgradi s vratima u pokretu na PC-1: 8,50 → 2,35 ms, pa je S koraka s preprekama 2,05 → 2,73 (S samog koraka 2,39 u
   istoj sesiji). CPU verzija i dalje radi na cijeloj mreži i to se mora navesti uz taj S. `--prepreke cijele` vraća stari način.
+- **Gradijent i zidovi u jednom prolazu (D40, GPU-013).** Ćelija zida sama računa novu brzinu svojih otvorenih susjeda (`gradient_solids.glsl`), pa otpada poseban prolaz kroz cijelu mrežu. Isti rezultat bit po bit na PC-1; korak zgrade 16,25 → 15,27 ms.
+  Pravilo za zidove je u `solid_rule.glsl` i dijele ga oba načina. `--spojeno ne` vraća stari način.
 
 **S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-007; 32³ je mjeren samo prije D36, S = 0,30 do 0,69):
 

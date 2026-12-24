@@ -1611,3 +1611,21 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 
 - **Zaključak:** korak je 30 puta u sekundi i iznad i ispod 30 FPS. U hodniku zato ima nešto manje slika. S se ne mijenja.
 - **Nije provjereno:** trza li kretanje na 60 i više FPS (PC-2).
+
+### GPU-013: gradijent i zidovi u jednom prolazu (D40): ZADRŽATI
+
+- **Hipoteza:** poslije oduzimanja gradijenta pritiska poseban prolaz ponovo čita i piše brzinu u svim ćelijama, a mijenja samo zidove i predmete. Ako ćelija zida sama izračuna novu brzinu svojih otvorenih susjeda, taj prolaz
+  nije potreban. Takvih ćelija je malo, a jedno čitanje i pisanje cijelog polja otpada.
+- **Mjerenje:** 2026-12-25, PC-1, put `fragment`, Release, na punjaču, Low Power Mode isključen. `smoke_gpu_compare --samo gpu --spojeno ne|da`, 10 krugova naizmjenično poslije zagrijavanja, zgrada 90 i 128³ 60 koraka.
+
+| Slučaj | Dva prolaza, ms (min do max) | Jedan prolaz, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 16,25 (16,04 do 16,36) | 15,27 (15,06 do 15,38) | **1,06** | 6,0 % |
+| zgrada, SOR preskače zidove | 16,30 (16,19 do 16,54) | 15,26 (15,13 do 15,66) | **1,07** | 6,4 % |
+| 128³, pomična prepreka | 11,71 (11,68 do 11,88) | 11,02 (10,93 do 11,20) | **1,06** | 5,9 % |
+
+- **S prema CPU-u s 10 niti** (ista sesija, CPU 40,09 (34,04 do 41,51) ms): 2,47 → **2,63**. CPU se u sesiji mnogo mijenjao, pa je pouzdaniji odnos dva GPU načina.
+- **Tačnost:** `smoke_gpu_check` poredi oba načina poslije svakog koraka, s pomičnim i poroznim preprekama: 0 od 9 541 800 vrijednosti drugačije. Drugi drajver smije drugačije zaokružiti, pa test dopušta 1e-4 najveće
+  gustine; gradijent namjerno umanjen za 1 % ne prođe (razlika 3,4e-3 pri gustini 4,98). L1 prema CPU-u je isti kao prije.
+- **Bez prepreka** se ništa ne mijenja, jer tog prolaza ni prije nije bilo.
+- **Nije izmjereno:** put `compute` i PC-2.

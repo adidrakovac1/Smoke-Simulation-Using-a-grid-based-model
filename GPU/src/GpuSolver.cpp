@@ -97,7 +97,7 @@ struct PackedSor {
 
 struct Kernels {
     GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
-        extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
+        extendPressure, gradient, gradientSolids, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
         colourSources, extendColour, advectColour, uncoverColour, colourDrawing, copyRG, copyRGBA;
 
     explicit Kernels(GpuPath path) {
@@ -119,6 +119,7 @@ struct Kernels {
         load(sorUnpack, "sor_unpack.glsl", CellFormat::R);
         load(extendPressure, "extend_into_solids.glsl", CellFormat::R);
         load(gradient, "gradient.glsl", CellFormat::RGBA);
+        load(gradientSolids, "gradient_solids.glsl", CellFormat::RGBA);
         load(extendScalars, "extend_into_solids.glsl", CellFormat::RG);
         load(advectScalars, "advect_scalars.glsl", CellFormat::RG);
         load(uncoverScalars, "uncover_scalars.glsl", CellFormat::RG);
@@ -167,6 +168,7 @@ struct GpuSolver::Impl {
     std::vector<std::uint8_t> cells;
     std::vector<std::uint8_t> fillPass;  // work space of fillUncovered
     bool  byRegion            = true;
+    bool  fused               = true;
     float bodyVelocity[3]     = {0.0f, 0.0f, 0.0f};
     bool  moves               = false;
     Gap   gap;
@@ -450,12 +452,17 @@ struct GpuSolver::Impl {
     }
 
     void subtractGradient() {
-        const GridKernel& k = kernels.gradient;
+        const bool        withSolids = fused && hasObstacles();
+        const GridKernel& k          = withSolids ? kernels.gradientSolids : kernels.gradient;
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.setInput("pressure", 1, f->pressure);
+        if (withSolids) {
+            k.setInput("cells", 2, f->cells);
+            k.set3("bodyVelocity", bodyVelocity);
+        }
         runInto(k, f->velocity, f->velocity0);
-        enforceSolidVelocity(1.0f);
+        if (!withSolids) enforceSolidVelocity(1.0f);
     }
 
     void setGaps(const GridKernel& k) const {
@@ -789,6 +796,8 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
 }
 
 void GpuSolver::setObstaclesByRegion(bool on) { impl_->byRegion = on; }
+
+void GpuSolver::setFusedPasses(bool on) { impl_->fused = on; }
 
 void GpuSolver::clearObstacles() {
     Impl& s = *impl_;

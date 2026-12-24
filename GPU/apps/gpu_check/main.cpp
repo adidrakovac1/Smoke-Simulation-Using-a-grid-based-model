@@ -233,7 +233,9 @@ bool checkPackedSor(GpuPath path) {
 // setObstacles on the box around the change must leave the same bits as on the whole grid: after every call, after every
 // step, with colours, for both ways of storing SOR and for multigrid. The obstacles: a block that slides (less than a cell
 // per step), stops, jumps and goes to the corner of the box, a second one that appears and is taken away, a porous one.
-bool checkObstacleRegion(GpuPath path) {
+enum class Compared { Region, Fused };
+
+bool checkObstacleRegion(GpuPath path, Compared what) {
     const smoke::GridSize grid{45, 31, 38};
     smoke::SmokeParams p;
     p.pressureSolver    = smoke::PressureSolver::RedBlackGaussSeidel;
@@ -259,10 +261,11 @@ bool checkObstacleRegion(GpuPath path) {
         return o;
     };
     std::size_t wrong = 0, compared = 0;
-    double      most  = 0.0;
+    double      most = 0.0, worst = 0.0;
     for (const int method : {0, 1, 2}) {
         GpuSolver whole(grid, p, path), region(grid, p, path);
-        whole.setObstaclesByRegion(false);
+        if (what == Compared::Region) whole.setObstaclesByRegion(false);
+        else                          whole.setFusedPasses(false);
         for (GpuSolver* solver : {&whole, &region}) {
             solver->pressure().packedSor = method == 1;
             if (method == 2) solver->pressure().method = PressureMethod::Multigrid;
@@ -274,7 +277,8 @@ bool checkObstacleRegion(GpuPath path) {
             const smoke::DensityView x = whole.density(), y = region.density();
             for (int c = 0; c < grid.nx * grid.ny * grid.nz; ++c, ++compared) {
                 wrong += x.origin[c] != y.origin[c];
-                most = std::max(most, double(x.origin[c]));
+                most  = std::max(most, double(x.origin[c]));
+                worst = std::max(worst, std::abs(double(x.origin[c]) - double(y.origin[c])));
             }
         };
         for (int s = 0; s < 30; ++s) {
@@ -286,7 +290,13 @@ bool checkObstacleRegion(GpuPath path) {
             same();
         }
     }
-    std::printf("  setObstacles samo oko promjene: %zu od %zu vrijednosti drugacije nego na cijeloj mrezi\n", wrong, compared);
+    if (what == Compared::Fused)
+        std::printf("  gradijent i zidovi u jednom prolazu: %zu od %zu vrijednosti drugacije, najvise %.3g (najveca gustina %.3g)\n",
+                    wrong, compared, worst, most);
+    else
+        std::printf("  setObstacles samo oko promjene: %zu od %zu vrijednosti drugacije nego na cijeloj mrezi\n", wrong, compared);
+    // Another driver may round the fused formula differently.
+    if (what == Compared::Fused) return worst <= 1e-4 * most && most > 0.0;
     return wrong == 0 && most > 0.0;
 }
 
@@ -354,7 +364,8 @@ int main() {
             ok = checkSolver(path) && ok;
             ok = checkMultigrid(path) && ok;
             ok = checkPackedSor(path) && ok;
-            ok = checkObstacleRegion(path) && ok;
+            ok = checkObstacleRegion(path, Compared::Region) && ok;
+            ok = checkObstacleRegion(path, Compared::Fused) && ok;
             ok = checkWalls(path) && ok;
             ok = checkColours(path) && ok;
             const GLenum glError = glGetError();
