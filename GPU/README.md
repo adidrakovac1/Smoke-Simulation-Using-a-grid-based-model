@@ -74,7 +74,7 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da]` pokreće četiri scenarija
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da] [--prepreke dio|cijele]` pokreće četiri scenarija
 na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
@@ -84,6 +84,9 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
   najviše 1,5e-6 (PC-1) i 1,3e-6 (PC-2), oba puta u zgradi. Kasniji koraci se samo ispisuju. Ne provjerava se s `--sor gpu` kad ima prepreka.
 - **Pogrešna opcija ili vrijednost** (npr. `--put fragmnt`) je greška, kod 1.
 - **S je samo za korak.** Kad se prepreke pomjeraju, ispisuje se i prosječno vrijeme `setObstacles` i S s njim, a sa `--kopija da` i kopija gustine na CPU i S s njom.
+- **`setObstacles` radi samo oko promjene (D38, GPU-011).** CPU nađe kvadar oko ćelija koje su se promijenile ili se kreću, uz rub od dvije ćelije. Samo se on šalje na GPU i samo u njemu rade shaderi; van
+  njega je zadnji korak već ostavio iste vrijednosti. Rezultat je isti bit po bit. U zgradi s vratima u pokretu na PC-1: 8,50 → 2,35 ms, pa je S koraka s preprekama 2,05 → 2,73 (S samog koraka 2,39 u
+  istoj sesiji). CPU verzija i dalje radi na cijeloj mreži i to se mora navesti uz taj S. `--prepreke cijele` vraća stari način.
 
 **S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-007; 32³ je mjeren samo prije D36, S = 0,30 do 0,69):
 
@@ -328,6 +331,9 @@ poluprečnik i gustina su isti kao tamo. Ventilator: 6 m/s, poluprečnik 0,5 m, 
 vuče 2 m/s). Ali dim je dalje od vatre samo pod plafonom, a mlaz s nagibom 15° prolazi ispod njega. S 35° pomjeri oko trećinu više dima, pa je to sada zadano za nove
 ventilatore, a dugme `Nagni u dim` isto uradi postojećem. Prvi ventilator ostaje na 10°, jer gura dim kroz vrata kuhinje: s 35° ga u hodnik stigne upola manje. Gdje dima nema, ili je svuda
 jednako gust, ni jak mlaz se ne vidi.
+
+**Širok mlaz (D38, `smokegpu/FanJet.h`, samo prozor zgrade).** CPU pravilo gleda zaklon od odgovarajuće tačke lica ventilatora; uz zid je ona kod velikog radijusa u samom zidu, pa dio mlaza ne duva. Ovdje se gleda
+od sredine. Uz to se zrak na rubu ubrzava 4 puta brže nego u sredini (`rimBoost` = 3), jer je rub inače dosta sporiji. Zajedno pomjere 13 do 26 % više dima.
 
 **Kućište gura dim.** Ventilator je u zgradi sada i prepreka (`Kuciste je prepreka`, zadano uključeno), pa se vuče kao namještaj: najviše 2 m/s simuliranog vremena, i dim ne prolazi
 kroz njega. Visok je 1,3 m, pa kućište ne dira dim pod plafonom; njega pomjera mlaz.

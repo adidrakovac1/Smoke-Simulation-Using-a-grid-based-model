@@ -1530,6 +1530,19 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 | ormar | 2 184 | 14 239 |
 
   Prije je ugašen ventilator prolazio kroz dim bez ikakvog traga. S kućištem je u hodniku poslije 400 koraka (prvi ventilator, miruje) 11 987 dima umjesto 13 395.
+- **Radijus i rub mlaza (D38):** isto stanje, nagib 35°, 3 s, po jedno pokretanje. „Staro“ je CPU pravilo, a „novo“ gleda zaklon od sredine ventilatora. Pomjeren dim:
+
+| Mjesto | Radijus | Staro | Novo | Novo, `rimBoost` 1 | Novo, `rimBoost` 3 (zadržano) | Novo, `rimBoost` 8 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| kuhinja, prema vatri | 0,5 m | 46 191 | 45 797 | 51 777 | 58 399 | 60 933 |
+| kuhinja, prema vatri | 1,0 m | 93 193 | 95 989 | 104 104 | 115 472 | 116 603 |
+| kuhinja, prema vatri | 1,5 m | 91 250 | 102 747 | 106 954 | 111 929 | 115 798 |
+| kuhinja, od vatre | 0,5 m | 30 689 | 30 104 | 32 931 | 34 826 | 35 686 |
+| kuhinja, od vatre | 1,0 m | 65 107 | 63 651 | 67 808 | 72 657 | 74 566 |
+| kuhinja, od vatre | 1,5 m | 85 812 | 81 461 | 90 595 | 99 736 | 104 949 |
+| istočna soba, od izvora | 0,5 m | 11 389 | 11 164 | 12 023 | 12 876 | nije izmjereno |
+
+  Sama popravka zaklona vidi se samo u uglu s radijusom 1,5 m (+13 %); drugdje je razlika do 5 % u oba smjera. Dnevna soba nije izmjerena, serija je prekinuta.
 
 ### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
 
@@ -1548,3 +1561,26 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Dijelovi `setObstacles`** (zgrada, 3 pokretanja, čekanje GPU-a poslije svakog dijela, medijan): petlja po ćelijama na CPU-u 3,1 ms, upis ćelija 4,0, brzina i dim u zidovima 3,6. Kad se otkrije ćelija (45 od 144
   poziva) još: petlje na CPU-u 7,3, **nova tekstura s nulama 5,6 (sada uklonjeno)**, upis 4,2, shaderi 3,8. Najviše bi donijelo raditi samo na dijelu mreže oko prepreke; nije urađeno.
 - **Nije izmjereno:** na punjaču, put `compute` i PC-2.
+
+### GPU-011: `setObstacles` samo oko promjene (D38): ZADRŽATI
+
+- **Hipoteza:** kad se pomjere vrata ili jedan predmet, promijeni se mali dio mreže, a `setObstacles` obrađuje i šalje sve ćelije (dijelovi: GPU-010). Ako radi samo u kvadru oko promjene, treba biti višestruko kraći.
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, Release, na punjaču, Low Power Mode isključen, bez drugih prozora simulacije. `smoke_gpu_compare --samo gpu`, 10 krugova naizmjenično poslije zagrijavanja, zgrada 90 i 128³ 60
+  koraka. Dvije odvojene izmjene, svaka prema prethodnoj. `setObstacles` je prosjek poziva s čekanjem GPU-a.
+
+| Slučaj | Izmjena | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| zgrada, `setObstacles` | kvadar | 8,50 (8,45 do 9,37) | 3,21 (3,19 do 5,33) | **2,65** | 62,2 % |
+| zgrada, `setObstacles` | pretraga bez grananja | 3,26 (3,23 do 3,28) | 2,35 (2,31 do 2,38) | **1,39** | 27,9 % |
+| 128³ pomična prepreka, `setObstacles` | kvadar | 6,31 (6,20 do 8,53) | 2,76 (2,73 do 2,85) | **2,29** | 56,3 % |
+| 128³ pomična prepreka, `setObstacles` | pretraga bez grananja | 2,80 (2,75 do 2,83) | 2,29 (2,26 do 2,36) | **1,22** | 18,2 % |
+| zgrada, korak | kvadar | 16,24 (16,15 do 16,40) | 16,23 (16,14 do 17,03) | 1,00 | 0,1 % |
+| 128³ pomična prepreka, korak | kvadar | 11,66 (11,59 do 12,83) | 11,71 (11,66 do 11,83) | 1,00 | -0,4 % |
+
+- **S prema CPU-u s 10 niti** (ista sesija, CPU 60 koraka: korak 38,87 (36,68 do 41,22) ms, `setObstacles` 11,82 (10,32 do 12,52) ms): samo korak 2,39; korak s preprekama **2,05 → 2,73**. CPU `setObstacles` nije
+  mijenjan, pa ovaj drugi broj ne poredi isti algoritam i to se mora navesti.
+- **Tačnost:** `smoke_gpu_check` poredi oba načina poslije svakog poziva i koraka (klizanje sporije od ćelije, zaustavljanje, skok, ugao mreže, pojava i uklanjanje, porozno; oba SOR-a i multigrid): 0 od 9 541 800
+  vrijednosti drugačije. S namjerno pogrešnim rubom test javi 468 065. L1 prema CPU-u na 64³ je isti kao prije.
+- **Zašto kraće nego u GPU-010** (20,92 ms): tada je Mac bio u Low Power Modu, a uz to su radili i drugi prozori simulacije. Zato je „prije“ izmjereno ponovo.
+- **Prozor zgrade:** priprema mreže prije `setObstacles` traje oko 0,5 ms (jedno pokretanje), pa tu nije mijenjano ništa.
+- **Nije izmjereno:** put `compute` i PC-2, gdje je `setObstacles` trajao 11 do 14 ms.
