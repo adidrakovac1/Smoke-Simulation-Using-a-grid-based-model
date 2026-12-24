@@ -1,4 +1,5 @@
-// The density without the ghost layer, for drawing (G4): texel (0,0,0) is interior cell (1,1,1).
-uniform sampler3D scalars;
+// A field without its ghost layer, for drawing (G4): texel (0,0,0) is interior cell (1,1,1). For the density (output R,
+// so only the first value is kept) and for the colour of the smoke (output RGBA, D32).
+uniform sampler3D field;
 
-vec4 cellValue(ivec3 c) { return vec4(texelFetch(scalars, c + 1, 0).r, 0.0, 0.0, 0.0); }
+vec4 cellValue(ivec3 c) { return texelFetch(field, c + 1, 0); }

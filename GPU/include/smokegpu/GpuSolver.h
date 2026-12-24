@@ -10,10 +10,17 @@
 #include "smoke/StepTimings.h"
 #include "smokegpu/GpuPath.h"
 #include "smokegpu/PressureSettings.h"
+#include "smokegpu/SourceColours.h"
 
 #include <memory>
 
 namespace smoke::gpu {
+
+/// The place where a source makes smoke and heat.
+enum class SourceShape {
+    Sphere,  ///< as on the CPU (default). The ball itself can be seen at the start of the smoke.
+    Fire     ///< D32: low and ragged, changing with the simulated time; about the same amount of smoke per second
+};
 
 /// GPU implementation of the smoke simulation (OpenGL: compute or fragment shaders, D28 and D29).
 ///
@@ -58,6 +65,11 @@ public:
     /// Which pressure solver the GPU uses (D30). May be changed between any two steps.
     PressureSettings&       pressure();
     const PressureSettings& pressure() const;
+    /// Own colour for the smoke of every source (D32). May be changed between any two steps; the colours hold for the smoke
+    /// that enters from then on.
+    SourceColours&       sourceColours();
+    const SourceColours& sourceColours() const;
+    SourceShape& sourceShape();
     /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
     /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
     PressureMeasurement measurePressure(const SmokeParams& params, const PressureSettings& settings);
@@ -71,6 +83,9 @@ public:
     /// The density as an OpenGL 3D texture (GL_R32F, interior cells only, linear filtering), for drawing without
     /// any copy to the CPU. Valid until the next resize().
     unsigned densityTexture() const;
+    /// The same for the colour (GL_RGBA16F): rgb = colour * amount, a = amount, the part of the density that has a colour
+    /// of its own. 0 when sourceColours() was off in the last step. Valid until the next step() or resize().
+    unsigned colourTexture() const;
     /// Copies the density to host memory (waits for the GPU). Only for numbers and tests, not for drawing.
     DensityView density() const;
     /// Copies all fields to host memory and computes the same numbers as the CPU solver. Slow, on demand.

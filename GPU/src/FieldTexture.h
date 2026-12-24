@@ -10,9 +10,10 @@ namespace smoke::gpu {
 /// What one cell of a texture holds. The simulation fields are 32-bit floats, as on the CPU.
 ///   R    one value (pressure, divergence, |vorticity|, density for drawing)
 ///   RG   density and temperature
-///   RGBA velocity u, v, w (a is unused: three-channel textures cannot be written by shaders)
+///   RGBA velocity u, v, w (a is unused: three-channel textures cannot be written by shaders); colour of the smoke
+///   HalfRGBA the same in 16-bit floats: only for drawing, where the GPU filters it much faster
 ///   Byte one unsigned byte (cell types); read-only for the shaders (usampler3D)
-enum class CellFormat { R, RG, RGBA, Byte };
+enum class CellFormat { R, RG, RGBA, HalfRGBA, Byte };
 
 /// Values per cell in host memory.
 int channelsOf(CellFormat format);
@@ -32,7 +33,7 @@ public:
     /// std::runtime_error if the driver cannot hold or render to such a texture.
     void allocate(const GridSize& grid, CellFormat format = CellFormat::R);
     /// The same without a ghost layer and with linear filtering, for drawing.
-    void allocateForDrawing(const GridSize& grid);
+    void allocateForDrawing(const GridSize& grid, CellFormat format = CellFormat::R);
 
     /// Sets every channel of every cell, the ghost layer included. Not for Byte.
     void fill(float value);

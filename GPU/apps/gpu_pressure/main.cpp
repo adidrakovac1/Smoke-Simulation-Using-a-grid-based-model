@@ -1,7 +1,9 @@
 // smoke_gpu_pressure (G5, D30): how fast do Jacobi, red-black SOR and multigrid get rid of the error in the pressure?
 //
 //   smoke_gpu_pressure [--scena kutija|kuca|zgrada] [--mreza N] [--koraci N] [--ponavljanja N] [--put compute|fragment]
-//                      [--omega X] [--pre N] [--post N] [--najgrublja N]
+//                      [--omega X] [--pre N] [--post N] [--najgrublja N] [--sor gpu|cpu]
+//
+// --sor cpu: red-black SOR also relaxes the cells inside obstacles, as the CPU solver does (D32).
 //
 // The flow develops for a number of steps; then the pressure equation of the last step is solved again from p = 0
 // with every method and a growing amount of work. All rows therefore have the same input. One warm-up, then N repeats.
@@ -102,6 +104,8 @@ int main(int argc, char** argv) {
             smoke::scenes::addBuildingDoor(state, 0.0f, obstacles);
         }
 
+        PressureSettings relaxation;  // Jacobi and red-black SOR
+        relaxation.sorSkipsSolids = arg["--sor"] != "cpu";
         PressureSettings mg;
         mg.method         = PressureMethod::Multigrid;
         mg.omega          = static_cast<float>(number("--omega", mg.omega));
@@ -110,6 +114,7 @@ int main(int argc, char** argv) {
         mg.coarsestSmooth = static_cast<int>(number("--najgrublja", mg.coarsestSmooth));
 
         GpuSolver solver(grid, params, path);
+        solver.pressure() = relaxation;
         if (house || building) solver.setObstacles(obstacles);
         const int steps = std::max(1, static_cast<int>(number("--koraci", 60)));
         for (int s = 0; s < steps; ++s) solver.step();
@@ -137,7 +142,7 @@ int main(int argc, char** argv) {
         };
         smoke::SmokeParams none = params;
         none.jacobiIterations = 0;
-        const double start = measure(none, PressureSettings{}).rmsResidual;
+        const double start = measure(none, relaxation).rmsResidual;
         std::printf("metoda,rad,rms_ostatak,max_ostatak,rms_prema_pocetku,ms_medijan,ms_min,ms_max\n");
         const auto row = [&](const char* name, int work, const PressureMeasurement& m) {
             std::printf("%s,%d,%.4g,%.4g,%.3g,%.3f,%.3f,%.3f\n", name, work, m.rmsResidual, m.maxResidual,
@@ -146,7 +151,7 @@ int main(int argc, char** argv) {
         for (const int k : {10, 20, 40, 80, 160, 320}) {
             smoke::SmokeParams p = params;
             p.jacobiIterations   = k;
-            row("jacobi", k, measure(p, PressureSettings{}));
+            row("jacobi", k, measure(p, relaxation));
         }
         for (const float omega : {1.5f, 1.8f})
             for (const int k : {3, 6, 12, 24, 48, 96}) {
@@ -154,7 +159,7 @@ int main(int argc, char** argv) {
                 p.pressureSolver     = smoke::PressureSolver::RedBlackGaussSeidel;
                 p.sorOmega           = omega;
                 p.jacobiIterations   = k;
-                row(omega == 1.5f ? "sor_1.5" : "sor_1.8", k, measure(p, PressureSettings{}));
+                row(omega == 1.5f ? "sor_1.5" : "sor_1.8", k, measure(p, relaxation));
             }
         for (const int c : {1, 2, 3, 4, 6, 8, 12}) {
             PressureSettings s = mg;

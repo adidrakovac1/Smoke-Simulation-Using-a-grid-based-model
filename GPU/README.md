@@ -65,7 +65,8 @@ cmake --build GPU/build-viz --parallel
 ```
 
 Na Windowsu se dodaje `-G "MinGW Makefiles"`, a program je `GPU\build-viz\smoke_gpu_viz.exe`. Tipka `1` je kuća, `2`
-scena dima, `3` zgrada (odjeljak 7); upravljanje je isto kao u CPU verziji. Scene su fajlovi iz `Integration/`, nepromijenjeni: kompajliraju se
+scena dima, `3` zgrada (odjeljak 7); upravljanje je isto kao u CPU verziji. **Dugme `Smoke` u gornjem meniju** otvara panel
+scene i s njim GPU prozore (pritisak, a za kuću i kutiju i boje). Scene su fajlovi iz `Integration/`, nepromijenjeni: kompajliraju se
 uz `viz/include/smoke/SmokeSolver.h`, klasu istog imena koja posao šalje u `GpuSolver`. Zato u logu scene i dalje piše
 `CpuParallel, 0 threads`; red `this solver runs on the GPU` kaže šta stvarno radi. Gustina se crta direktno iz teksture
 na GPU-u. Izuzetak je panel prozora kuće (D25), koji računa srednju gustinu na CPU-u, pa scena kuće svaki korak
@@ -73,11 +74,11 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment]` pokreće četiri scenarija na oba i
-ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu]` pokreće četiri scenarija
+na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
-(L1 oko 0,45). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
+(L1 oko 0,45). SOR ovdje radi po CPU pravilu (`--sor cpu`, zadano), jer GPU inače preskače ćelije zida (D32). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
 
 ## 3. Dva puta: compute i fragment (D29)
 
@@ -197,8 +198,7 @@ Scena samo za GPU verziju: požar u kuhinji u prizemlju. `smoke_gpu_viz` kreće 
 - **Prostor:** na svakom spratu hodnik, tri sobe na jugu i dvije na sjeveru, između njih stepenište. Dim na sprat može
   samo kroz otvor iznad stepenica.
 - **Mreža:** 240x64x192 (2,95 miliona ćelija, 0,1 m), 2,5 puta više od kuće. U panelu postoji i 360x96x288 (nije mjereno).
-- **Šta se mijenja u toku rada:** klizna protivpožarna vrata (pomična prepreka), prozori po spratu, tri izvora, dva
-  ventilatora, prozirni zidovi, četiri pogleda.
+- **Šta se mijenja u toku rada:** sve iz panela kuće i još vrata, prozori po spratu i boje (odjeljak 8).
 - **Kod:** `scenes/Building.h` je jedan opis u metrima, bez OpenGL-a. Iz njega nastaju i slika (`viz/src/BuildingScene.cpp`)
   i prepreke, pa ista scena radi i na CPU-u: `smoke_gpu_compare --scena zgrada`.
 - Vrata su do plafona, kao u kući (D23). S nadvratnikom na 2,2 m dim nije izašao iz sobe.
@@ -216,11 +216,11 @@ nije mjereno.
 | Jacobi, 80 iteracija | 102 402 |
 | multigrid, 1 ciklus | 107 945 |
 | multigrid, 6 ciklusa | 107 380 |
-| SOR, 6 iteracija, proba: preskače ćelije zida | 96 522 |
+| SOR, 6 iteracija, preskače ćelije zida (sada na GPU-u) | 96 522 |
 
 Više iteracija ne pomaže. Red-black prolaz računa i ćelije unutar zida, pa crne ćelije uz zid čitaju pogrešan pritisak. Kad
-se te ćelije preskoče (privremena proba, nije u kodu), gubitak skoro nestane. **Isto radi i CPU verzija**: poslije 100 koraka
-16 439 sa SOR-om i 32 376 s Jacobijem. CPU kod nije mijenjan; šta s tim, odlučuje tim (odjeljak 8).
+se te ćelije preskoče, gubitak skoro nestane. Tako GPU sada radi (D32, `PressureSettings::sorSkipsSolids`; mjerenje: PERF_LOG.md,
+GPU-003). **CPU verzija ima istu grešku**: poslije 100 koraka 16 439 sa SOR-om i 32 376 s Jacobijem. CPU kod nije mijenjan.
 
 S jednim, dva i šest ciklusa dim se širi skoro isto (900. korak, na spratu: 7 233, 6 419, 6 131; sa SOR-om 0). Zato zgrada koristi jedan
 ciklus. Slika tada traje oko 62 ms, a sa SOR-om oko 64 ms (po jedno pokretanje).
@@ -228,28 +228,70 @@ ciklus. Slika tada traje oko 62 ms, a sa SOR-om oko 64 ms (po jedno pokretanje).
 **Konjugirani gradijent (MGPCG) za ovu scenu nije potreban:** popravio bi grešku poslije trećeg ciklusa, a dim se već između prvog i
 šestog jedva mijenja.
 
-## 8. Otvorena pitanja (odlučuje tim)
+Brojevi u ovom odjeljku su iz scene opisane u `scenes/` (namještaj od kvadara, ventilatori u hodniku), koju koriste i mjerni
+programi. U `smoke_gpu_viz` je od D33 namještaj iz kuće, a prvi ventilator stoji u kuhinji.
+
+## 8. Uređivanje scene, boje i izvori (D32, D33)
+
+**Šta je to.** U zgradi su namještaj, izvori i ventilatori sada predmeti koje korisnik dodaje, pomjera i briše, kao u kući
+(D22 do D25). `HouseScene` poznaje samo svoju kuću i dio je CPU verzije, pa je taj kod prilagođen u `viz/src/BuildingObjects.cpp`
+i `BuildingSceneUI.cpp`; klase `SceneObject`, `MousePicker` i dijelovi panela se koriste nepromijenjeni.
+
+| Radnja | Kako |
+| :--- | :--- |
+| Otvori panel | dugme `Smoke` u gornjem meniju |
+| Odaberi i pomjeri | lijevi klik i vuci; kroz namještaj koji se vuče dim ne prolazi, nego ga gura (D23) |
+| Okreni, ukloni, odustani | `R`, `Delete`, `Esc` |
+| Dodaj izvor (do 8), ventilator (do 8), namještaj, vlastiti `.obj` | tabovi `Izvori`, `Ventilatori`, `Namjestaj`; novo ide ispred kamere |
+| Prebaci na drugi sprat | odaberi predmet, pa `Sprat` na dnu panela |
+| Snimi sliku | `F12` |
+
+Tok podataka: predmeti (metri) -> `SyncSolverParams` prije svakog koraka -> `SmokeParams` (dijelovi kutije, ćelije u sekundi)
+-> uniforme shadera. Prepreke su samo namještaj i ventilatori s punim kućištem; pomjeranje izvora ih ne računa ponovo.
+
+**Ventilator pokreće zrak, a dim samo ako ga mlaz dohvati.** Prvi ventilator je stajao u hodniku i duvao na visini 1,1 m, a dim je
+pod plafonom. Dim u hodniku (zbir gustine, po jedno pokretanje):
+
+| Prvi ventilator | 200. korak | 400. korak | Na spratu, 400. korak |
+| :--- | ---: | ---: | ---: |
+| ugašen (i drugi) | 593 | 19 007 | 0 |
+| u hodniku, vodoravno | 415 | 17 097 | 0 |
+| u hodniku, nagnut 20° gore | 337 | 18 033 | 0 |
+| u kuhinji iza vatre, prema vratima (sada zadano) | 4 737 | 23 880 | 275 |
+
+**Boje dima.** `Svaki izvor svoja boja` daje svakom izvoru boju koja se bira u panelu. Uz gustinu se nosi još jedno polje (boja puta
+količina, i količina) istom advekcijom, pa se boje miješaju prema količini dima. Dim ispušten dok su boje isključene crta se
+bojom iz taba `Prikaz`.
+
+**Oblik izvora.** Kugla iz CPU verzije se vidjela kao lopta. Zadani oblik u `smoke_gpu_viz` je nizak plamen s nepravilnim rubom koji
+se mijenja u simuliranom vremenu, iste ukupne količine. `Izvori kao kugle` vraća CPU oblik; `smoke_gpu_compare` koristi kuglu.
+
+**Provjera bez miša:** `SMOKE_BUILDING_EDIT=1` dodaje, mijenja i briše predmete i ispisuje da li je solver to dobio;
+`SMOKE_BUILDING_DRAG=30,2,250` vuče predmet broj 2 istim kodom kao miš. Ostale varijable su na vrhu `ReadDemoSettings`.
+
+## 9. Otvorena pitanja (odlučuje tim)
 
 1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
    veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
 2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
    nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
-3. **Red-black SOR i zidovi** (odjeljak 7): da li popraviti samo GPU ili i CPU. Popravka mijenja rezultat CPU verzije s
-   preprekama, a ako se mijenja samo GPU, dvije verzije se više ne mogu direktno porediti u scenama s preprekama.
+3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). CPU i dalje gubi dim uz zidove, pa se u scenama s
+   preprekama poredi po CPU pravilu.
 
-## 9. Struktura foldera
+## 10. Struktura foldera
 
 ```
 GPU/
   CMakeLists.txt            zaseban projekat (SmokeGpu), ne dodaje se u CPU build
-  include/smokegpu/         javni interfejs: GpuSolver, GpuContext, PressureSettings
+  include/smokegpu/         javni interfejs: GpuSolver, GpuContext, PressureSettings, SourceColours
   src/                      GpuSolver, Multigrid, GpuContext, FieldTexture, GridKernel, StageTimer, GlStateGuard
   shaders/                  formule i omotači (GLSL), čitaju se u toku rada
   apps/gpu_check/           smoke_gpu_check (G0)
   apps/gpu_compare/         smoke_gpu_compare (G3)
   apps/gpu_pressure/        smoke_gpu_pressure (G5): greška prema vremenu za rješavače pritiska
   scenes/                   Building: opis zgrade (D31), za sliku i za mjerenja
-  viz/                      smoke_gpu_viz (G4): zamjene za dva headera i main.cpp
+  viz/                      smoke_gpu_viz (G4): zamjene za dva headera, crtanje dima u boji (shaders/), main.cpp i
+                            zgrada: BuildingScene, BuildingObjects (predmeti i miš), BuildingSceneUI (panel)
   metal/                    bilješka zašto se Metal ne koristi (D29)
 ```

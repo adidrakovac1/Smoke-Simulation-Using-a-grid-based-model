@@ -1,21 +1,25 @@
+// The building scene, part 1: set-up, the simulation step and drawing.
 #include "BuildingScene.h"
 
 #include "smoke/SmokeSolver.h"
 #include "smokeviz/MeshBuild.h"
+#include "smokeviz/Screenshot.h"
 #include "smokeviz/SolverSetup.h"
 
 #include "assets/AssetImporter.h"
+#include "core/IInputProvider.h"
 #include "core/Material.h"
 #include "core/Mesh.h"
 #include "core/ShaderProgram.h"
 #include "scene/LightBuilder.h"
 
 #include <glad/glad.h>
-#include <imgui.h>
+#include <GLFW/glfw3.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -25,9 +29,8 @@ using namespace smoke::scenes;
 namespace {
 
 // 0.1 m: walls two cells thick; 1/15 m: three cells.
-constexpr float       kCells[]      = {0.1f, 1.0f / 15.0f};
-constexpr const char* kCellLabels[] = {"0.100 m (240x64x192)", "0.067 m (360x96x288)"};
-constexpr glm::vec3   kFanFace{0.10f, 1.10f, 0.0f};  // centre of the fan's face in fan.obj (HouseScene.cpp)
+constexpr float kCells[] = {0.1f, 1.0f / 15.0f};
+constexpr glm::vec3 kFanFace{0.10f, 1.10f, 0.0f};  // centre of the fan's face in fan.obj (HouseScene.cpp)
 
 glm::vec3 vec(const Vec3& v) { return {v.x, v.y, v.z}; }
 
@@ -44,6 +47,24 @@ struct Soup {
     }
     std::shared_ptr<Mesh> Build(const char* name) const { return smokeviz::BuildFlatMesh(positions, indices, false, name); }
 };
+
+// The jet of a fan along +x, in metres from its face (HouseScene::BuildFanRegionMesh).
+std::shared_ptr<Mesh> BuildFanCone(const smokeviz::FanSettings& fan) {
+    constexpr std::uint32_t    kSegments = 24;
+    const float                far = fan.radius + fan.spread * fan.reach;
+    std::vector<glm::vec3>     positions;
+    std::vector<std::uint32_t> indices;
+    for (std::uint32_t s = 0; s < kSegments; ++s) {
+        const float a = 2.0f * 3.14159265f * static_cast<float>(s) / static_cast<float>(kSegments);
+        positions.push_back({0.0f, fan.radius * std::cos(a), fan.radius * std::sin(a)});
+        positions.push_back({fan.reach, far * std::cos(a), far * std::sin(a)});
+        const std::uint32_t n = (s + 1) % kSegments, c = 2 * kSegments;
+        indices.insert(indices.end(), {2 * s, 2 * n, 2 * n + 1, 2 * s, 2 * n + 1, 2 * s + 1, c, 2 * n, 2 * s, c + 1, 2 * s + 1, 2 * n + 1});
+    }
+    positions.push_back({0.0f, 0.0f, 0.0f});
+    positions.push_back({fan.reach, 0.0f, 0.0f});
+    return smokeviz::BuildFlatMesh(positions, indices, true, "FanReach");
+}
 
 bool isWall(Part part) { return part == Part::OuterWall || part == Part::InnerWall || part == Part::Roof || part == Part::Slab; }
 
@@ -81,34 +102,53 @@ bool BuildingScene::Setup() {
     lights.Clear();
     lights.SetDirectionalLight(DirectionalLightBuilder().Direction(m_lightDirection).Color(m_lightColor).Intensity(1.6f)
                                    .CastShadow(false).Name("BuildingSun").Build());
-    PointLight fire;
-    float      radius = 0.0f;
-    fire.position  = vec(buildingSource(0, radius)) + glm::vec3(0.0f, 0.6f, 0.0f);
+    PointLight fire;  // follows the first source (OnUpdate)
     fire.color     = {1.0f, 0.45f, 0.12f};
-    fire.intensity = 8.0f;
     fire.radius    = 7.0f;
     fire.name      = "BuildingFire";
     lights.AddPointLight(fire);
 
+    PlaceDefaultLayout();
     SetView(View::Outside);
     ReadDemoSettings();
-    SetWallsTransparent(m_wallsTransparent);
+    SyncSolverParams();
     UpdateObstacles();
     const smoke::GridSize g = m_solver->gridSize();
     spdlog::info("[BuildingScene] grid {}x{}x{}, {} solid cells, obstacles in {:.1f} ms", g.nx, g.ny, g.nz,
-                 m_fixed.count(smoke::CellType::Solid), m_obstacleMs);
+                 m_rest.count(smoke::CellType::Solid), m_obstacleMs);
     return true;
 }
 
 // Unattended checks (with SMOKE_SCENE_SHOT_*, main.cpp):
 //   SMOKE_BUILDING_VIEW=outside|corridor|stairs|fire   SMOKE_BUILDING_SOLID=1  opaque walls
 //   SMOKE_BUILDING_DOOR=N   at frame N the fire door closes    SMOKE_BUILDING_LOG=1  smoke per zone every 100 frames
+//   SMOKE_BUILDING_FANS=0   every fan off                      SMOKE_BUILDING_SELECT=n  object n is selected
+//   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan
+//   SMOKE_BUILDING_MEASURE=1  window densities are measured    SMOKE_BUILDING_PANEL=tab the panel is open, e.g. Izvori
+//   SMOKE_BUILDING_DRAG=frame,object,pixels   from that frame object n is dragged to the right, through the same code
+//                                             as the mouse
+//   SMOKE_BUILDING_EDIT=1   adds, changes and removes objects of every kind and reports whether the solver followed
 void BuildingScene::ReadDemoSettings() {
     if (const char* v = std::getenv("SMOKE_BUILDING_VIEW")) {
         const std::string view = v;
         SetView(view == "corridor" ? View::Corridor : view == "stairs" ? View::Stairs : view == "fire" ? View::Fire : View::Outside);
     }
-    if (std::getenv("SMOKE_BUILDING_SOLID")) m_wallsTransparent = false;
+    if (std::getenv("SMOKE_BUILDING_SOLID")) SetWallsTransparent(false);
+    if (const char* fans = std::getenv("SMOKE_BUILDING_FANS"); fans && std::atoi(fans) == 0)
+        for (auto& o : m_objects) o->fan.enabled = false;
+    if (const char* fan = std::getenv("SMOKE_BUILDING_FAN"))
+        for (auto& o : m_objects)
+            if (o->Kind() == Kind::Fan) {
+                std::sscanf(fan, "%f,%f,%f,%f,%f,%f", &o->position.x, &o->position.y, &o->position.z, &o->yawDegrees, &o->pitchDegrees, &o->fan.speed);
+                SyncRenderItem(*o);
+                break;
+            }
+    if (const char* n = std::getenv("SMOKE_BUILDING_SELECT"))
+        m_selected = std::clamp(std::atoi(n), -1, static_cast<int>(m_objects.size()) - 1);
+    if (const char* drag = std::getenv("SMOKE_BUILDING_DRAG")) std::sscanf(drag, "%d,%d,%f", &m_demoDrag, &m_demoObject, &m_demoPixels);
+    m_measureWindow = std::getenv("SMOKE_BUILDING_MEASURE") != nullptr;
+    if (const char* tab = std::getenv("SMOKE_BUILDING_PANEL")) m_forcedTab = tab;
+    if (std::getenv("SMOKE_BUILDING_EDIT")) CheckEditing();
     if (const char* n = std::getenv("SMOKE_BUILDING_DOOR")) m_demoDoor = std::max(1, std::atoi(n));
     m_logZones = std::getenv("SMOKE_BUILDING_LOG") != nullptr;
 }
@@ -117,15 +157,27 @@ void BuildingScene::LoadMeshes() {
     m_baseMaterial = std::make_shared<Material>(m_meshShader);
     m_baseMaterial->SetVec4("u_TintColor", {1.0f, 1.0f, 1.0f, 1.0f});
     m_baseMaterial->SetFloat("u_AoStrength", 1.0f);
+    const auto makeMaterial = [&](const char* name, const glm::vec3& colour) {
+        auto material = std::make_unique<MaterialInstance>(m_baseMaterial);
+        material->SetName(name);
+        material->SetVec3("u_AlbedoColor", colour);
+        material->SetFloat("u_MetallicValue", 0.0f);
+        material->SetFloat("u_RoughnessValue", 0.8f);
+        material->SetVec3("u_EmissiveColor", glm::vec3(0.0f));
+        material->SetFloat("u_EmissiveStrength", 1.0f);
+        return material;
+    };
+    // The models of the house in its colours (HouseScene::LoadHouse).
+    const std::pair<const char*, glm::vec3> models[] = {
+        {"table.obj", {0.72f, 0.52f, 0.30f}},    {"chair.obj", {0.72f, 0.52f, 0.30f}}, {"sofa.obj", {0.20f, 0.32f, 0.55f}},
+        {"bed.obj", {0.80f, 0.80f, 0.85f}},      {"wardrobe.obj", {0.32f, 0.20f, 0.12f}},
+        {"shelf.obj", {0.50f, 0.33f, 0.18f}},    {"kitchen_counter.obj", {0.90f, 0.90f, 0.88f}},
+        {"fan.obj", {0.20f, 0.30f, 0.42f}}};
+    for (const auto& [file, colour] : models) m_modelMaterials.emplace_back(file, makeMaterial(file, colour));
+    m_otherMaterial = makeMaterial("mat_building_other", {0.45f, 0.30f, 0.18f});
     const auto add = [&](PartMesh& part, const Mesh* mesh, const char* name, const glm::vec3& colour) {
         part.colour   = colour;
-        part.material = std::make_unique<MaterialInstance>(m_baseMaterial);
-        part.material->SetName(name);
-        part.material->SetVec3("u_AlbedoColor", colour);
-        part.material->SetFloat("u_MetallicValue", 0.0f);
-        part.material->SetFloat("u_RoughnessValue", 0.8f);
-        part.material->SetVec3("u_EmissiveColor", glm::vec3(0.0f));
-        part.material->SetFloat("u_EmissiveStrength", 1.0f);
+        part.material = makeMaterial(name, colour);
         RenderItem item;
         item.meshMulti           = mesh;
         item.material            = part.material.get();
@@ -137,10 +189,10 @@ void BuildingScene::LoadMeshes() {
         {Part::Floor, {0.50f, 0.36f, 0.24f}},     {Part::Slab, {0.60f, 0.46f, 0.32f}},
         {Part::Stairs, {0.62f, 0.62f, 0.66f}},    {Part::OuterWall, {0.84f, 0.76f, 0.64f}},
         {Part::InnerWall, {0.66f, 0.74f, 0.70f}}, {Part::Roof, {0.60f, 0.28f, 0.22f}},
-        {Part::Wood, {0.48f, 0.30f, 0.17f}},      {Part::Fabric, {0.24f, 0.36f, 0.58f}},
-        {Part::Appliance, {0.86f, 0.86f, 0.84f}}, {Part::Rail, {0.25f, 0.25f, 0.28f}}};
+        {Part::Rail, {0.25f, 0.25f, 0.28f}}};
     std::map<Part, Soup> soups;
-    for (const Block& b : buildingBlocks()) soups[b.part].Add(b.lo, b.hi);
+    for (const Block& b : buildingBlocks())
+        if (!isFurniture(b.part)) soups[b.part].Add(b.lo, b.hi);  // furniture: PlaceDefaultLayout
     for (const auto& [part, soup] : soups) {
         PartMesh& target = m_parts[part];
         target.mesh      = soup.Build("BuildingPart");
@@ -157,13 +209,6 @@ void BuildingScene::LoadMeshes() {
     m_door.mesh = door.Build("BuildingDoor");
     add(m_door, m_door.mesh.get(), "mat_building_door", {0.75f, 0.16f, 0.12f});
 
-    std::string error;
-    if (!m_fanModel.Load(std::string(SMOKE_ASSET_DIR) + "/house/fan.obj", "Ventilator", smokeviz::SceneObjectKind::Fan, &error))
-        throw std::runtime_error("fan.obj: " + error);
-    for (std::size_t n = 0; n < 2; ++n) {
-        add(m_fans[n], m_fanModel.RenderMesh(), "mat_building_fan", {0.20f, 0.30f, 0.42f});
-        GetObject(m_fans[n].item).transform.SetTranslation(vec(buildingFans()[n].face) - kFanFace);
-    }
     for (const Window& w : buildingWindows()) {
         Vec3 lo = w.lo, hi = w.hi;  // a thin pane in the middle of the wall
         float& a = hi.x - lo.x < hi.z - lo.z ? lo.x : lo.z;
@@ -174,6 +219,79 @@ void BuildingScene::LoadMeshes() {
         glass[w.storey].Add(lo, hi);
     }
     for (int s = 0; s < 2; ++s) m_glass[s] = glass[s].Build("BuildingGlass");
+}
+
+// The rooms of scenes/Building.cpp with the furniture models of the house. Everything stands right at the walls: a gap
+// one cell wide behind it is too narrow for the grid.
+void BuildingScene::PlaceDefaultLayout() {
+    const std::string house = std::string(SMOKE_ASSET_DIR) + "/house/";
+    struct Piece {
+        const char *file, *name;
+        glm::vec3   position;
+        float       yaw;
+    };
+    const float u = kStorey;
+    const Piece pieces[] = {
+        // Ground floor: the burning kitchen, living room, store; laundry, workshop.
+        {"kitchen_counter.obj", "Kuhinjski element", {-10.47f, 0.0f, -7.0f}, 90.0f},
+        {"kitchen_counter.obj", "Kuhinjski element", {-10.47f, 0.0f, -4.4f}, 90.0f},
+        {"table.obj", "Stol", {-5.8f, 0.0f, -5.4f}, 90.0f},
+        {"chair.obj", "Stolica", {-5.1f, 0.0f, -5.4f}, 90.0f},
+        {"sofa.obj", "Kauc", {0.0f, 0.0f, -7.95f}, 180.0f},
+        {"table.obj", "Stol", {0.0f, 0.0f, -5.8f}, 0.0f},
+        {"wardrobe.obj", "Ormar", {-3.2f, 0.0f, -3.8f}, 90.0f},
+        {"shelf.obj", "Polica", {10.63f, 0.0f, -6.0f}, 90.0f},
+        {"shelf.obj", "Polica", {10.63f, 0.0f, -5.0f}, 90.0f},
+        {"shelf.obj", "Polica", {3.87f, 0.0f, -6.0f}, -90.0f},
+        {"kitchen_counter.obj", "Kuhinjski element", {-9.57f, 0.0f, 8.07f}, 180.0f},
+        {"table.obj", "Radni stol", {7.0f, 0.0f, 5.0f}, 0.0f},
+        {"shelf.obj", "Polica", {10.63f, 0.0f, 4.5f}, 90.0f},
+        // Upper floor: three bedrooms, a bedroom and an office.
+        {"bed.obj", "Krevet", {-7.2f, u, -7.4f}, 0.0f},
+        {"wardrobe.obj", "Ormar", {-10.5f, u, -3.0f}, 90.0f},
+        {"bed.obj", "Krevet", {0.0f, u, -7.4f}, 0.0f},
+        {"wardrobe.obj", "Ormar", {3.2f, u, -3.6f}, 90.0f},
+        {"bed.obj", "Krevet", {7.2f, u, -7.4f}, 0.0f},
+        {"wardrobe.obj", "Ormar", {10.5f, u, -3.0f}, 90.0f},
+        {"bed.obj", "Krevet", {-7.2f, u, 7.4f}, 180.0f},
+        {"table.obj", "Radni stol", {6.3f, u, 5.4f}, 0.0f},
+        {"chair.obj", "Stolica", {6.3f, u, 4.6f}, 180.0f},
+        {"shelf.obj", "Polica", {3.87f, u, 4.0f}, -90.0f},
+    };
+    for (const Piece& p : pieces)
+        if (Object* o = AddObjectOfKind(Kind::Furniture, house + p.file, p.name, p.position)) {
+            o->yawDegrees = p.yaw;
+            o->position   = p.position;
+            SyncRenderItem(*o);
+        }
+    constexpr const char* names[] = {"Kuhinja", "Ostava", "Ured (sprat)"};
+    for (std::size_t n = 0; n < buildingSources().size(); ++n) {
+        const SourcePlace& from = buildingSources()[n];
+        if (Object* o = AddObjectOfKind(Kind::Source, house + "source_marker.obj", names[n], vec(from.centre))) {
+            o->source.radius          = from.radius;
+            o->source.densityRate     = from.density;
+            o->source.temperatureRate = from.temperature;
+            o->source.softEdge        = kSourceSoftEdge;
+            o->source.enabled         = m_building.sources[n];
+            SyncRenderItem(*o);
+        }
+    }
+    for (const FanPlace& from : buildingFans())
+        if (Object* o = AddObjectOfKind(Kind::Fan, house + "fan.obj", "Ventilator", vec(from.face) - kFanFace)) {
+            o->fan.radius = from.radius;
+            o->fan.reach  = from.reach;
+            o->fan.speed  = from.speed;
+            // The first one stands behind the fire and blows at the door of the kitchen: measured (400 steps), it brings
+            // the smoke into the corridor and upstairs sooner. In the corridor (scenes/Building.cpp, kept for the
+            // measuring programs) its jet passes under the smoke, which is at the ceiling, and changes almost nothing.
+            if (CountKind(Kind::Fan) == 1) {
+                o->position     = {-9.4f, 0.0f, -7.6f};
+                o->yawDegrees   = -69.0f;
+                o->pitchDegrees = 10.0f;
+                SyncRenderItem(*o);
+            }
+        }
+    m_selected = -1;
 }
 
 void BuildingScene::SetView(View view) {
@@ -201,7 +319,7 @@ void BuildingScene::SetView(View view) {
     SetCamera(camera);
     m_cameraFreeFlySpeed = 4.0f;
     m_cameraAnchor       = camera.GetPosition();
-    m_wallsTransparent   = view == View::Outside;
+    SetWallsTransparent(view == View::Outside);
 }
 
 void BuildingScene::SetWallsTransparent(bool transparent) {
@@ -210,35 +328,111 @@ void BuildingScene::SetWallsTransparent(bool transparent) {
         if (isWall(part)) GetObject(mesh.item).flags.visible = !transparent;
 }
 
-// The door is the only thing that moves; everything else is kept in m_fixed.
-void BuildingScene::UpdateObstacles() {
-    const auto start = std::chrono::steady_clock::now();
-    if (m_fixedDirty) buildingObstacles(m_building, m_solver->gridSize(), m_fixed);
-    const float         velocity = moveBuildingDoor(m_building, m_solver->params().dt);
-    smoke::ObstacleGrid grid     = m_fixed;
-    addBuildingDoor(m_building, velocity, grid);
-    m_solver->setObstacles(grid);
-    m_doorMoving = velocity != 0.0f;
-    m_fixedDirty = false;
-    BuildingState closed;
-    closed.door = 0.0f;
-    GetObject(m_door.item).transform.SetTranslation({buildingDoor(m_building).lo.x - buildingDoor(closed).lo.x, 0.0f, 0.0f});
-    m_obstacleMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+// Beside the chosen window, outside, so that the plume is seen from the side (D25).
+void BuildingScene::SetWindowView() {
+    const Window&   w      = buildingWindows()[static_cast<std::size_t>(m_window)];
+    const glm::vec3 centre = 0.5f * (vec(w.lo) + vec(w.hi)), size = vec(w.hi) - vec(w.lo);
+    const int       across = size.x < size.z ? 0 : 2;
+    glm::vec3       eye    = centre;
+    eye[across] += centre[across] < 0.0f ? -2.5f : 2.5f;
+    eye[2 - across] += 3.0f;
+    eye.y += 0.4f;
+    SetView(View::Outside);
+    const glm::vec3 look   = centre - eye;
+    Camera          camera = GetCamera();
+    camera.SetPosition(eye);
+    camera.SetOrientation(glm::degrees(std::atan2(look.z, look.x)), -5.0f);
+    camera.SetFOV(75.0f);
+    SetCamera(camera);
+    m_cameraAnchor = eye;
+    SetWallsTransparent(false);
+}
+
+float BuildingScene::CellSize() const { return kBuildingBoxSize.x / static_cast<float>(m_solver->gridSize().nx); }
+
+// The user's settings stay; only the buoyancy, in cells/s^2, follows the cell size (buildingParams).
+void BuildingScene::ApplyResolution(int choice) {
+    const float before = CellSize();
+    m_resolution = std::clamp(choice, 0, 1);
+    m_solver->resize(buildingGrid(kCells[m_resolution]));
+    m_solver->params().buoyancyBeta *= before / CellSize();
+    for (auto& o : m_objects) o->source.Restart();
+    m_reading = m_readingPeak = {};
+    m_fixedDirty = true;
+    UpdateObstacles();
+}
+
+void BuildingScene::Reset() {
+    m_solver->reset();
+    for (auto& o : m_objects) o->source.Restart();
+    m_reading = m_readingPeak = {};
 }
 
 void BuildingScene::Step() {
-    // m_doorMoving: one more update after the door has stopped takes its velocity away.
-    if (m_fixedDirty || m_doorMoving || m_building.door != m_building.doorGoal) UpdateObstacles();
+    // m_inMotion: one more update after everything has stopped takes the velocity away.
+    if (m_fixedDirty || m_restDirty || m_inMotion || m_moving >= 0 || m_building.door != m_building.doorGoal) UpdateObstacles();
+    SyncSolverParams();
     m_solver->step();
+    for (auto& o : m_objects)
+        if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);
+    if (m_measureWindow && m_solver->stepCount() % 10 == 0) MeasureWindow();
 }
 
 void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
+    if (m_screenshotCountdown > 0 && --m_screenshotCountdown == 0) {
+        const std::string file = "building_screenshot_" + std::to_string(m_screenshotIndex++) + ".png";
+        if (smokeviz::SaveWindowPng(file)) spdlog::info("[BuildingScene] screenshot saved: {}", file);
+    }
     glm::vec3 moveDirection{0.0f};
     UpdateStandardCameraAndPlayer(deltaTime, input, m_cameraAnchor, moveDirection, 0.0f);
     ++m_frame;
+    if (m_demoDrag > 0) DemoDrag();
+    else HandleMouse(input);
+    if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
     if (m_demoDoor > 0 && m_frame == m_demoDoor) m_building.doorGoal = 0.0f;
-    if (!m_state.paused) Step();
+    if (m_state.enabled && !m_state.paused) Step();
     if (m_logZones && m_frame % 100 == 0) LogZones();
+
+    // The light of the fire: the first source.
+    PointLight& fire = GetLights().GetPointLights().front();
+    fire.intensity   = 0.0f;
+    for (const auto& o : m_objects)
+        if (o->Kind() == Kind::Source) {
+            fire.position  = o->position + glm::vec3(0.0f, 0.6f, 0.0f);
+            fire.intensity = o->source.enabled ? 8.0f : 0.0f;
+            break;
+        }
+}
+
+// D25: mean density in half a metre of the room, in the opening and in the open air in front of it.
+void BuildingScene::MeasureWindow() {
+    const smoke::DensityView v    = m_solver->density();
+    const Window&            w    = buildingWindows()[static_cast<std::size_t>(m_window)];
+    const glm::vec3          from = vec(w.lo), to = vec(w.hi), origin = vec(kBuildingBoxMin);
+    const float              h      = CellSize();
+    const int                across = to.x - from.x < to.z - from.z ? 0 : 2;
+    const float              side   = from[across] < 0.0f ? -1.0f : 1.0f, face = side < 0.0f ? to[across] : from[across];
+    const auto mean = [&](float a, float b) {  // metres outwards from the inner face of the wall
+        glm::vec3 lo = from, hi = to;
+        lo[across] = face + std::min(side * a, side * b);
+        hi[across] = face + std::max(side * a, side * b);
+        const int n[3] = {v.nx, v.ny, v.nz};
+        int       first[3], last[3];
+        for (int c = 0; c < 3; ++c) {
+            first[c] = std::max(0, static_cast<int>(std::ceil((lo[c] - origin[c]) / h - 0.5f)));
+            last[c]  = std::min(n[c] - 1, static_cast<int>(std::floor((hi[c] - origin[c]) / h - 0.5f)));
+        }
+        double    sum   = 0.0;
+        long long count = 0;
+        for (int k = first[2]; k <= last[2]; ++k)
+            for (int j = first[1]; j <= last[1]; ++j)
+                for (int i = first[0]; i <= last[0]; ++i, ++count) sum += v.origin[i + v.strideJ * j + v.strideK * k];
+        return count > 0 ? static_cast<float>(sum / static_cast<double>(count)) : 0.0f;
+    };
+    m_reading = {mean(-0.5f, 0.0f), mean(0.0f, 0.2f), mean(0.2f, 0.6f)};
+    m_readingPeak.inside  = std::max(m_readingPeak.inside, m_reading.inside);
+    m_readingPeak.opening = std::max(m_readingPeak.opening, m_reading.opening);
+    m_readingPeak.outside = std::max(m_readingPeak.outside, m_reading.outside);
 }
 
 void BuildingScene::LogZones() const {
@@ -257,6 +451,8 @@ void BuildingScene::LogZones() const {
             }
     spdlog::info("[BuildingScene] frame {}: burning room {:.0f}, corridor {:.0f}, rest of the ground floor {:.0f}, upper floor {:.0f}, outside {:.0f}; "
                  "door {:.2f}, obstacles {:.1f} ms", m_frame, fire, corridor, ground, upper, outside, m_building.door, m_obstacleMs);
+    if (m_measureWindow)
+        spdlog::info("[BuildingScene] window {}: room {:.4f}, opening {:.4f}, outside {:.4f}", m_window, m_reading.inside, m_reading.opening, m_reading.outside);
 }
 
 void BuildingScene::OnPostRender() {
@@ -271,10 +467,20 @@ void BuildingScene::OnPostRender() {
 
 // Glass, and the walls when they are transparent: after the smoke, so it stays visible through them.
 void BuildingScene::DrawOverlays() {
-    for (int n = 0; n < 3; ++n) {
-        float           radius = 0.0f;
-        const glm::vec3 centre = vec(buildingSource(n, radius));
-        if (m_building.sources[static_cast<std::size_t>(n)]) m_outline.DrawSphere(GetCamera(), centre, radius, {1.0f, 0.5f, 0.1f});
+    if (m_selected >= 0) {
+        const Object& o = *m_objects[static_cast<std::size_t>(m_selected)];
+        if (o.Kind() == Kind::Source) {
+            if (m_showSourceMarker)
+                m_outline.DrawSphere(GetCamera(), o.position, o.source.radius, o.source.enabled ? glm::vec3(1.0f, 0.55f, 0.15f) : glm::vec3(0.4f));
+        } else {
+            glm::vec3 lo, hi;
+            o.WorldBounds(lo, hi);
+            m_outline.Draw(GetCamera(), lo, hi - lo, {1.0f, 0.85f, 0.2f});
+        }
+    }
+    if (m_showWindowFrame) {
+        const Window& w = buildingWindows()[static_cast<std::size_t>(m_window)];
+        m_outline.Draw(GetCamera(), vec(w.lo), vec(w.hi) - vec(w.lo), {0.15f, 0.55f, 1.0f});
     }
     const GLboolean hadCull = glIsEnabled(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
@@ -297,65 +503,27 @@ void BuildingScene::DrawOverlays() {
             if (isWall(part)) draw(mesh.mesh.get(), mesh.colour, part == Part::InnerWall ? 0.16f : 0.09f);
     for (std::size_t s = 0; s < 2; ++s)
         if (!m_building.windowsOpen[s]) draw(m_glass[s].get(), {0.55f, 0.80f, 1.0f}, 0.25f);
+    for (int n = 0; n < static_cast<int>(m_objects.size()); ++n) {
+        Object& o = *m_objects[static_cast<std::size_t>(n)];
+        if (o.Kind() == Kind::Furniture && o.mode == 2) {  // porous: the smoke stays visible through it
+            m_overlayShader->SetUniform("u_Model", o.Model());
+            draw(o.RenderMesh(), {0.75f, 0.55f, 0.25f}, 0.45f);
+        } else if (o.Kind() == Kind::Fan && o.fan.enabled && (m_showFanReach || n == m_selected)) {
+            const glm::vec3 shape{o.fan.radius, o.fan.reach, o.fan.spread};
+            if (!o.regionMesh || o.regionShape != shape) {
+                o.regionMesh  = BuildFanCone(o.fan);
+                o.regionShape = shape;
+            }
+            Transform jet;
+            jet.SetTranslation(o.LocalToWorld(kFanFace));
+            jet.SetRotation(o.MakeTransform().GetRotation());
+            m_overlayShader->SetUniform("u_Model", jet.GetModelMatrix());
+            draw(o.regionMesh.get(), {0.35f, 0.65f, 1.0f}, 0.12f);
+        }
+    }
     ShaderProgram::Unbind();
     if (!hadCull) glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_TRUE);
-}
-
-void BuildingScene::OnImGuiRender() {
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos(ImVec2(display.x - 15.0f, 60.0f), ImGuiCond_FirstUseEver, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Zgrada (pozar)");
-    const smoke::GridSize g = m_solver->gridSize();
-    ImGui::Text("Korak %lld   mreza %d x %d x %d", m_solver->stepCount(), g.nx, g.ny, g.nz);
-    if (ImGui::Button(m_state.paused ? "Nastavi" : "Pauza")) m_state.paused = !m_state.paused;
-    ImGui::SameLine();
-    if (ImGui::Button("Jedan korak")) Step();
-    ImGui::SameLine();
-    if (ImGui::Button("Reset")) m_solver->reset();
-    if (ImGui::Combo("Celija", &m_resolution, kCellLabels, 2)) {
-        m_solver->resize(buildingGrid(kCells[m_resolution]));
-        m_fixedDirty = true;
-        buildingParams(m_building, m_solver->gridSize(), m_solver->params());
-        UpdateObstacles();
-    }
-
-    ImGui::SeparatorText("Pogled");
-    if (ImGui::Button("Izvana")) SetView(View::Outside);
-    ImGui::SameLine();
-    if (ImGui::Button("Hodnik")) SetView(View::Corridor);
-    ImGui::SameLine();
-    if (ImGui::Button("Stepeniste")) SetView(View::Stairs);
-    ImGui::SameLine();
-    if (ImGui::Button("Pozar")) SetView(View::Fire);
-    ImGui::Checkbox("Prozirni zidovi", &m_wallsTransparent);
-    SetWallsTransparent(m_wallsTransparent);
-
-    ImGui::SeparatorText("Zgrada");
-    bool doorOpen = m_building.doorGoal > 0.5f;
-    if (ImGui::Checkbox("Protivpozarna vrata otvorena", &doorOpen)) m_building.doorGoal = doorOpen ? 1.0f : 0.0f;
-    if (ImGui::Checkbox("Prozori u prizemlju otvoreni", &m_building.windowsOpen[0])) m_fixedDirty = true;
-    if (ImGui::Checkbox("Prozori na spratu otvoreni", &m_building.windowsOpen[1])) m_fixedDirty = true;
-    constexpr const char* sources[] = {"Pozar u kuhinji", "Tinjanje u ostavi", "Pozar u uredu (sprat)"};
-    bool changed = false;
-    for (std::size_t n = 0; n < 3; ++n) changed |= ImGui::Checkbox(sources[n], &m_building.sources[n]);
-    changed |= ImGui::Checkbox("Ventilator u hodniku", &m_building.fans[0]);
-    changed |= ImGui::Checkbox("Ventilator na spratu", &m_building.fans[1]);
-    if (changed) {  // only sources and fans: the settings below stay as the user left them
-        smoke::SmokeParams  fresh;
-        smoke::SmokeParams& p = m_solver->params();
-        buildingParams(m_building, g, fresh);
-        p.source       = fresh.source;
-        p.extraSources = fresh.extraSources;
-        p.fans         = fresh.fans;
-    }
-    if (ImGui::CollapsingHeader("Simulacija")) {
-        smokeviz::DrawSimulationParams(m_solver->params());
-        smokeviz::DrawStepTimings(*m_solver, 0.0);
-    }
-    if (ImGui::CollapsingHeader("Prikaz")) smokeviz::DrawViewSettings(m_view, &m_state.showOutline);
-    ImGui::End();
 }

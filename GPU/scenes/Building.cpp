@@ -172,15 +172,11 @@ void fill(ObstacleGrid& grid, const Vec3& lo, const Vec3& hi, bool moving = fals
             }
 }
 
-struct SourcePlace {
-    Vec3  centre;
-    float radius, density, temperature;
-};
 // The kitchen fire, a smouldering heap in the store, a burning desk in the office upstairs. The rates are chosen by
 // eye, like those of the house (D22).
-constexpr SourcePlace kSources[] = {{{-9.0f, 0.5f, -5.4f}, 0.50f, 25.0f, 40.0f},
-                                    {{7.2f, 0.4f, -5.6f}, 0.35f, 18.0f, 16.0f},
-                                    {{6.3f, kStorey + 1.1f, 5.4f}, 0.30f, 20.0f, 24.0f}};
+constexpr std::array<SourcePlace, 3> kSources{SourcePlace{{-9.0f, 0.5f, -5.4f}, 0.50f, 25.0f, 40.0f},
+                                              SourcePlace{{7.2f, 0.4f, -5.6f}, 0.35f, 18.0f, 16.0f},
+                                              SourcePlace{{6.3f, kStorey + 1.1f, 5.4f}, 0.30f, 20.0f, 24.0f}};
 
 } // namespace
 
@@ -201,10 +197,29 @@ const std::array<FanPlace, 2>& buildingFans() {
     return fans;
 }
 
-Vec3 buildingSource(int n, float& radius) {
-    radius = kSources[n].radius;
-    return kSources[n].centre;
+const std::array<SourcePlace, 3>& buildingSources() { return kSources; }
+
+const std::vector<Opening>& buildingDoorways() {
+    static const std::vector<Opening> doorways = [] {
+        std::vector<Opening> d;
+        for (int storey = 0; storey < 2; ++storey) {
+            const float y = kStorey * static_cast<float>(storey) + 1.1f, z = kHall + 0.5f * kWall;
+            for (const float x : {-7.2f, 0.0f, 7.2f})
+                for (const float side : {-z, z}) d.push_back({{x, y, side}, storey});
+        }
+        d.push_back({{-kX - 0.5f * kWall, 1.1f, 0.0f}, 0});  // the main door
+        return d;
+    }();
+    return doorways;
 }
+
+void buildingInside(int storey, Vec3& from, Vec3& to) {
+    const float y = kStorey * static_cast<float>(storey);
+    from = {-kX, y, -kZ};
+    to   = {kX, y + kClear, kZ};
+}
+
+bool isFurniture(Part part) { return part == Part::Wood || part == Part::Fabric || part == Part::Appliance; }
 
 Block buildingDoor(const BuildingState& state) {
     const float x = -7.9f + kDoorTravel * state.door;
@@ -226,7 +241,7 @@ void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParam
     p.buoyancyBeta      = 30.0f * 0.075f / h;  // the house's 30 on 0.075 m cells: the same acceleration in m/s^2
     p.extraSourceCount  = 2;
     for (int n = 0; n < 3; ++n) {
-        const SourcePlace& from = kSources[n];
+        const SourcePlace& from = kSources[static_cast<std::size_t>(n)];
         SmokeSource&       to   = n == 0 ? p.source : p.extraSources[static_cast<std::size_t>(n - 1)];
         to.x = (from.centre.x - kBuildingBoxMin.x) / kBuildingBoxSize.x;
         to.y = (from.centre.y - kBuildingBoxMin.y) / kBuildingBoxSize.y;
@@ -234,7 +249,7 @@ void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParam
         to.radius          = state.sources[static_cast<std::size_t>(n)] ? from.radius / kBuildingBoxSize.x : 0.0f;
         to.densityRate     = from.density;
         to.temperatureRate = from.temperature;
-        to.softEdge        = 0.7f;
+        to.softEdge        = kSourceSoftEdge;
     }
     p.fanCount = 2;
     for (std::size_t n = 0; n < 2; ++n) {
@@ -253,7 +268,7 @@ void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParam
     }
 }
 
-void buildingObstacles(const BuildingState& state, const GridSize& grid, ObstacleGrid& out) {
+void buildingObstacles(const BuildingState& state, const GridSize& grid, ObstacleGrid& out, bool furniture) {
     out = ObstacleGrid(grid);
     const float h = cellSize(grid);
     for (int k = 1; k <= grid.nz; ++k)
@@ -265,7 +280,7 @@ void buildingObstacles(const BuildingState& state, const GridSize& grid, Obstacl
         }
     out.outflowRate = kOutflowRate;
     for (const Block& b : buildingBlocks())
-        if (b.part != Part::Rail && b.part != Part::Floor) fill(out, b.lo, b.hi);
+        if (b.part != Part::Rail && b.part != Part::Floor && (furniture || !isFurniture(b.part))) fill(out, b.lo, b.hi);
     for (const Window& w : buildingWindows())
         if (!state.windowsOpen[static_cast<std::size_t>(w.storey)]) fill(out, w.lo, w.hi);
 }

@@ -90,7 +90,8 @@ smoke_gpu_set_warnings(smoke_gpu)
 
 # --- G0: smoke_gpu_check ------------------------------------------------------------------------------------
 if(SMOKE_GPU_BUILD_CHECK)
-  add_executable(smoke_gpu_check apps/gpu_check/main.cpp)
+  # Voxelizer.cpp (read only): ObstacleGrid::resize is defined there.
+  add_executable(smoke_gpu_check apps/gpu_check/main.cpp ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp)
   target_link_libraries(smoke_gpu_check PRIVATE smoke_gpu)
   target_include_directories(smoke_gpu_check PRIVATE src)  # the check tests the internal building blocks too
   smoke_gpu_set_warnings(smoke_gpu_check)
@@ -142,15 +143,18 @@ endif()
 if(SMOKE_GPU_BUILD_VIZ)
   set(SMOKE_INTEGRATION ${SMOKE_REPO_ROOT}/Integration)
   set(SMOKE_SCENE_SOURCES SmokeScene SmokeVolume SmokeSystem MeshBuild SceneObject HouseScene HouseSceneUI
-                          VolumeRaymarchPass BoxOutline ObstacleObject SmokeUI Screenshot)
+                          BoxOutline ObstacleObject SmokeUI Screenshot)
   list(TRANSFORM SMOKE_SCENE_SOURCES PREPEND ${SMOKE_INTEGRATION}/src/)
   list(TRANSFORM SMOKE_SCENE_SOURCES APPEND .cpp)
   add_executable(smoke_gpu_viz
     viz/src/main.cpp
     viz/src/BuildingScene.cpp
+    viz/src/BuildingObjects.cpp
+    viz/src/BuildingSceneUI.cpp
     scenes/Building.cpp
     viz/src/SmokeSolver.cpp
     viz/src/Texture3D.cpp
+    viz/src/VolumeRaymarchPass.cpp  # instead of the one in Integration/: draws the colours too (D32)
     ${SMOKE_SCENE_SOURCES}
     # Mesh loading and mesh -> cells: preparation before the simulation, not a part of the CPU step.
     ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
@@ -161,6 +165,7 @@ if(SMOKE_GPU_BUILD_VIZ)
   target_link_libraries(smoke_gpu_viz PRIVATE smoke_gpu RendererLib)
   target_compile_definitions(smoke_gpu_viz PRIVATE
     SMOKE_SHADER_DIR="${SMOKE_INTEGRATION}/shaders"
+    SMOKE_GPU_VIZ_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/viz/shaders"
     SMOKE_ASSET_DIR="${SMOKE_INTEGRATION}/assets"
     SMOKE_RENDERER_DIR="${SMOKE_REPO_ROOT}/Renderer"
   )

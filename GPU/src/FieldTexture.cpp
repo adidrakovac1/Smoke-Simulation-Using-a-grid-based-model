@@ -19,6 +19,7 @@ GlFormat glFormatOf(CellFormat f) {
     switch (f) {
         case CellFormat::R:    return {GL_R32F, GL_RED, GL_FLOAT};
         case CellFormat::RG:   return {GL_RG32F, GL_RG, GL_FLOAT};
+        case CellFormat::HalfRGBA: return {GL_RGBA16F, GL_RGBA, GL_FLOAT};
         case CellFormat::RGBA: return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
         case CellFormat::Byte: break;
     }
@@ -28,7 +29,7 @@ GlFormat glFormatOf(CellFormat f) {
 } // namespace
 
 int channelsOf(CellFormat format) {
-    return format == CellFormat::RGBA ? 4 : (format == CellFormat::RG ? 2 : 1);
+    return format == CellFormat::RGBA || format == CellFormat::HalfRGBA ? 4 : (format == CellFormat::RG ? 2 : 1);
 }
 
 FieldTexture::~FieldTexture() { release(); }
@@ -58,7 +59,9 @@ void FieldTexture::allocate(const GridSize& grid, CellFormat format) {
     create(grid.nx + 2, grid.ny + 2, grid.nz + 2, format, false);
 }
 
-void FieldTexture::allocateForDrawing(const GridSize& grid) { create(grid.nx, grid.ny, grid.nz, CellFormat::R, true); }
+void FieldTexture::allocateForDrawing(const GridSize& grid, CellFormat format) {
+    create(grid.nx, grid.ny, grid.nz, format, true);
+}
 
 void FieldTexture::create(int sx, int sy, int sz, CellFormat format, bool linear) {
     release();

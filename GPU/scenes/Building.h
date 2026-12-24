@@ -13,6 +13,10 @@ namespace smoke::scenes {
 /// picture (viz/src/BuildingScene.cpp), for the obstacles, and by the measuring programs, which run the same scene on
 /// the CPU too. It uses only the public headers of the solver, no OpenGL.
 ///
+/// Furniture, sources and fans are here only where they start. In the picture they are objects that the user moves, adds
+/// and removes (D33), with the furniture models of the house; the measuring programs keep the simple blocks of this file,
+/// so their numbers stay comparable.
+///
 ///   Both floors: a corridor along x, three rooms on the south side (-z), two on the north side and the stairwell
 ///   between them. The only way up for the smoke is the opening above the stairs.
 ///
@@ -58,6 +62,18 @@ struct BuildingState {
     std::array<bool, 2> fans{true, true};
 };
 
+struct SourcePlace {
+    Vec3  centre;
+    float radius, density, temperature;  ///< metres, amount per second
+};
+inline constexpr float kSourceSoftEdge = 0.7f;
+
+/// Middle of an opening in a wall, for aiming fans.
+struct Opening {
+    Vec3 centre;
+    int  storey;
+};
+
 struct FanPlace {
     Vec3  face;          ///< centre of the fan's face
     float radius, reach, speed;  ///< metres, metres, m/s; both fans blow along +x
@@ -66,15 +82,19 @@ struct FanPlace {
 const std::vector<Block>&  buildingBlocks();
 const std::vector<Window>& buildingWindows();
 const std::array<FanPlace, 2>& buildingFans();
-/// The burning place of source n (centre, radius in metres).
-Vec3  buildingSource(int n, float& radius);
+const std::array<SourcePlace, 3>& buildingSources();
+const std::vector<Opening>&       buildingDoorways();  ///< at fan height
+/// The part of the inside where people and furniture can be: from .. to on this storey.
+void buildingInside(int storey, Vec3& from, Vec3& to);
 Block buildingDoor(const BuildingState& state);
 
 GridSize buildingGrid(float cellMetres);
 /// Solver settings and sources, fans for this state. The pressure solver is the one of the visualization (D20).
 void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParams& params);
-/// Everything except the door.
-void buildingObstacles(const BuildingState& state, const GridSize& grid, ObstacleGrid& out);
+/// Everything except the door; without furniture only the building itself.
+void buildingObstacles(const BuildingState& state, const GridSize& grid, ObstacleGrid& out, bool furniture = true);
+/// Wood, fabric and appliances: the blocks that are furniture.
+bool isFurniture(Part part);
 /// Adds the door. doorVelocity: along x in m/s, 0 = standing still.
 void addBuildingDoor(const BuildingState& state, float doorVelocity, ObstacleGrid& grid);
 /// One time step of the sliding door. Returns its velocity in m/s, 0 when it did not move.

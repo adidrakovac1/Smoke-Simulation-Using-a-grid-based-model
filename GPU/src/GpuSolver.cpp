@@ -30,6 +30,23 @@ bool isSolid(std::uint8_t cell) { return (cell & 3) == kSolid; }
 
 float fadeFactor(float dt, float rate) { return rate > 0.0f ? 1.0f / (1.0f + dt * rate) : 1.0f; }
 
+constexpr float kFireHeight = 0.45f;  // FIRE_HEIGHT in shaders/source_shape.glsl
+// The noise adds this much smoke. Measured without flow: 1.09 for radii of 5 to 12 cells with a soft rim of 0.7.
+constexpr float kFireNoise  = 1.09f;
+
+// Volume of the sphere with a soft rim over the volume of a fire, both weighted as in source_shape.glsl (noise:
+// kFireNoise). The rates of a fire are multiplied by it, so it makes about as much smoke as the sphere.
+float fireStrength(float softEdge) {
+    constexpr int kSteps = 200;
+    double sphere = 0.0, fire = 0.0;
+    for (int n = 0; n < kSteps; ++n) {
+        const double r = (n + 0.5) / kSteps, t = 1.0 - r, rim = softEdge > 0.0f ? std::min(1.0, t / double(softEdge)) : 1.0;
+        sphere += rim * rim * (3.0 - 2.0 * rim) * r * r;
+        fire += t * t * (3.0 - 2.0 * t) * t * t * (3.0 - 2.0 * t) * r * r;
+    }
+    return static_cast<float>(sphere / (fire * double(kFireHeight * kFireNoise)));
+}
+
 struct Fields {
     FieldTexture velocity, velocity0;  // u, v, w; "0" = the other copy (every pass reads one and writes the other)
     FieldTexture scalars, scalars0;    // density, temperature
@@ -47,9 +64,22 @@ struct Fields {
     }
 };
 
+// The colour of the smoke (D32), only while SourceColours is on.
+struct Colour {
+    FieldTexture tint, tint0;  // colour * amount, amount (shaders/colour_sources.glsl)
+    FieldTexture drawing;      // tint without the ghost layer
+
+    explicit Colour(const GridSize& g) {
+        tint.allocate(g, CellFormat::RGBA);
+        tint0.allocate(g, CellFormat::RGBA);
+        drawing.allocateForDrawing(g, CellFormat::HalfRGBA);
+    }
+};
+
 struct Kernels {
     GridKernel sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
-        extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing;
+        extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
+        colourSources, extendColour, advectColour, uncoverColour, colourDrawing;
 
     explicit Kernels(GpuPath path) {
         const auto load = [&](GridKernel& kernel, const char* file, CellFormat output) {
@@ -71,6 +101,11 @@ struct Kernels {
         load(uncoverScalars, "uncover_scalars.glsl", CellFormat::RG);
         load(uncoverVelocity, "uncover_velocity.glsl", CellFormat::RGBA);
         load(drawing, "display.glsl", CellFormat::R);
+        load(colourSources, "colour_sources.glsl", CellFormat::RGBA);
+        load(extendColour, "extend_into_solids.glsl", CellFormat::RGBA);
+        load(advectColour, "advect_colour.glsl", CellFormat::RGBA);
+        load(uncoverColour, "uncover_scalars.glsl", CellFormat::RGBA);
+        load(colourDrawing, "display.glsl", CellFormat::HalfRGBA);
     }
 };
 
@@ -97,6 +132,11 @@ struct GpuSolver::Impl {
     std::unique_ptr<Multigrid> multigrid;               // created when it is used for the first time
     bool                       multigridDirty = true;   // the grid or the obstacles changed since build()
 
+    SourceShape             sourceShape = SourceShape::Sphere;
+    double                  time        = 0.0;  // simulated seconds
+    SourceColours           sourceColours;
+    std::unique_ptr<Colour> colour;  // null while sourceColours is off
+
     // Obstacles. Empty when there are none.
     std::vector<std::uint8_t> cells;
     float bodyVelocity[3]     = {0.0f, 0.0f, 0.0f};
@@ -119,10 +159,15 @@ struct GpuSolver::Impl {
         field.swap(second);
     }
 
+    void prepareColour() {
+        if (!sourceColours.enabled) colour.reset();
+        else if (!colour) colour = std::make_unique<Colour>(grid);  // smoke that is already there has no own colour
+    }
+
     void addSources(float dt, bool withSources) {
-        float sphere[kMaxSources * 4], rate[kMaxSources * 4];
+        float sphere[kMaxSources * 4], rate[kMaxSources * 4], rgb[kMaxSources * 4];
         int   count = 0;
-        const auto add = [&](const SmokeSource& s) {
+        const auto add = [&](const SmokeSource& s, std::size_t index) {
             const float radius = s.radius * static_cast<float>(grid.nx);
             if (radius <= 0.0f || count == kMaxSources) return;
             // The box spans [0.5, n + 0.5] in cell coordinates (Solver/src/stages/Sources.cpp).
@@ -133,26 +178,43 @@ struct GpuSolver::Impl {
             a[2] = 0.5f + s.z * static_cast<float>(grid.nz);
             a[3] = radius;
             const float soft = std::min(1.0f, s.softEdge);
-            b[0] = dt * s.densityRate;
-            b[1] = dt * s.temperatureRate;
+            const float strength = sourceShape == SourceShape::Fire ? fireStrength(soft) : 1.0f;
+            b[0] = dt * s.densityRate * strength;
+            b[1] = dt * s.temperatureRate * strength;
             b[2] = radius * (1.0f - soft);
             b[3] = soft > 0.0f ? 1.0f : 0.0f;
+            std::copy_n(sourceColours.rgb[index].data(), 3, rgb + 4 * count);
+            rgb[4 * count + 3] = 1.0f;
             ++count;
         };
         if (withSources) {
-            add(params.source);
-            for (int n = 0; n < params.extraSourceCount && n < kMaxSources - 1; ++n)
-                add(params.extraSources[static_cast<std::size_t>(n)]);
+            add(params.source, 0);
+            for (std::size_t n = 0; n < params.extraSources.size() && static_cast<int>(n) < params.extraSourceCount; ++n)
+                add(params.extraSources[n], n + 1);
         }
         const GridKernel& k = kernels.sources;
         k.use();
         k.setInput("scalars", 0, f->scalars);
         k.setInput("cells", 1, f->cells);
         k.set("ambientTemp", params.ambientTemp);
+        k.set("fireShape", sourceShape == SourceShape::Fire);
+        k.set("fireTime", static_cast<float>(time));
         k.set("sourceCount", count);
         k.set4Array("sourceSphere[0]", count, sphere);
         k.set4Array("sourceRate[0]", count, rate);
         runInto(k, f->scalars, f->scalars0);
+        if (!colour) return;
+        const GridKernel& c = kernels.colourSources;
+        c.use();
+        c.setInput("tint", 0, colour->tint);
+        c.setInput("cells", 1, f->cells);
+        c.set("fireShape", sourceShape == SourceShape::Fire);
+        c.set("fireTime", static_cast<float>(time));
+        c.set("sourceCount", count);
+        c.set4Array("sourceSphere[0]", count, sphere);
+        c.set4Array("sourceRate[0]", count, rate);
+        c.set4Array("sourceColour[0]", count, rgb);
+        runInto(c, colour->tint, colour->tint0);
     }
 
     void applyForces(float dt) {
@@ -236,20 +298,22 @@ struct GpuSolver::Impl {
         if (hasObstacles()) extendIntoSolids(kernels.extendPressure, f->pressure, f->pressure0, true);
     }
 
-    void pressureSweep(int colour, float omega) {
+    void pressureSweep(int sweepColour, float omega, bool skipSolids) {
         const GridKernel& k = kernels.pressure;
         k.use();
         k.setInput("pressure", 0, f->pressure);
         k.setInput("divergence", 1, f->divergence);
-        k.set("colour", colour);
+        k.setInput("cells", 2, f->cells);
+        k.set("colour", sweepColour);
         k.set("omega", omega);
+        k.set("skipSolids", skipSolids && hasObstacles());
         runInto(k, f->pressure, f->pressure0);
     }
 
-    void redBlackIterations(int count, float omega) {
+    void redBlackIterations(int count, float omega, bool skipSolids) {
         for (int it = 0; it < count; ++it) {
-            pressureSweep(0, omega);
-            pressureSweep(1, omega);
+            pressureSweep(0, omega, skipSolids);
+            pressureSweep(1, omega, skipSolids);
             extendPressure();
         }
     }
@@ -270,11 +334,11 @@ struct GpuSolver::Impl {
             return;
         }
         if (p.pressureSolver == PressureSolver::RedBlackGaussSeidel) {
-            redBlackIterations(p.jacobiIterations, p.sorOmega);
+            redBlackIterations(p.jacobiIterations, p.sorOmega, settings.sorSkipsSolids);
             return;
         }
         for (int it = 0; it < p.jacobiIterations; ++it) {
-            pressureSweep(-1, 1.0f);
+            pressureSweep(-1, 1.0f, false);
             extendPressure();
         }
     }
@@ -309,6 +373,20 @@ struct GpuSolver::Impl {
         k.set("filterFactor", fadeFactor(dt, porousDensityFilter));
         k.set("outflowFactor", fadeFactor(dt, outflowRate));
         runInto(k, f->scalars, f->scalars0);
+        if (!colour) return;
+        if (hasObstacles()) extendIntoSolids(kernels.extendColour, colour->tint, colour->tint0, false);
+        const GridKernel& c = kernels.advectColour;
+        c.use();
+        c.setInput("tint", 0, colour->tint);
+        c.setInput("velocity", 1, f->velocity);
+        c.setInput("cells", 2, f->cells);
+        c.set("dt", dt);
+        c.set("fade", params.fadeRate > 0.0f);
+        c.set("fadeFactor", fadeFactor(dt, params.fadeRate));
+        c.set("fadeFloor", params.fadeFloor);
+        c.set("filterFactor", fadeFactor(dt, porousDensityFilter));
+        c.set("outflowFactor", fadeFactor(dt, outflowRate));
+        runInto(c, colour->tint, colour->tint0);
     }
 
     std::size_t cellIndex(int i, int j, int k) const {
@@ -363,22 +441,30 @@ struct GpuSolver::Impl {
         v.setInput("fillPass", 1, passTexture);
         v.set3("bodyVelocity", oldBodyVelocity);
         runInto(v, f->velocity, f->velocity0);
-        const GridKernel& s = kernels.uncoverScalars;
-        for (int pass = 1; pass <= passes; ++pass) {
-            s.use();
-            s.setInput("scalars", 0, f->scalars);
-            s.setInput("fillPass", 1, passTexture);
-            s.setUnsigned("currentPass", static_cast<unsigned>(pass));
-            runInto(s, f->scalars, f->scalars0);
-        }
+        const auto fill = [&](const GridKernel& s, FieldTexture& field, FieldTexture& second) {
+            for (int pass = 1; pass <= passes; ++pass) {
+                s.use();
+                s.setInput("scalars", 0, field);
+                s.setInput("fillPass", 1, passTexture);
+                s.setUnsigned("currentPass", static_cast<unsigned>(pass));
+                runInto(s, field, second);
+            }
+        };
+        fill(kernels.uncoverScalars, f->scalars, f->scalars0);
+        if (colour) fill(kernels.uncoverColour, colour->tint, colour->tint0);
     }
 
     void updateDrawing() const {
         if (!drawingDirty) return;
         const GlStateGuard guard;
         kernels.drawing.use();
-        kernels.drawing.setInput("scalars", 0, f->scalars);
+        kernels.drawing.setInput("field", 0, f->scalars);
         kernels.drawing.run(f->drawing, CellBox::all(f->drawing));
+        if (colour) {
+            kernels.colourDrawing.use();
+            kernels.colourDrawing.setInput("field", 0, colour->tint);
+            kernels.colourDrawing.run(colour->drawing, CellBox::all(colour->drawing));
+        }
         drawingDirty = false;
     }
 };
@@ -403,6 +489,7 @@ void GpuSolver::step(float dt) {
         work();
         s.timer.end();
     };
+    s.prepareColour();
     timed(StageTimer::Sources, [&] { s.addSources(dt, true); });
     timed(StageTimer::Forces, [&] { s.applyForces(dt); });
     timed(StageTimer::AdvectVelocity, [&] { s.advectVelocity(dt); });
@@ -414,6 +501,7 @@ void GpuSolver::step(float dt) {
 
     s.drawingDirty = true;
     s.lastDt       = dt;
+    s.time += double(dt);
     ++s.steps;
 }
 
@@ -425,8 +513,10 @@ void GpuSolver::reset() {
     for (FieldTexture* f : {&s.f->velocity, &s.f->velocity0, &s.f->scalars, &s.f->scalars0, &s.f->pressure,
                             &s.f->pressure0, &s.f->divergence, &s.f->vorticity})
         f->fill(0.0f);
+    if (s.colour) s.colour->tint.fill(0.0f);  // tint0 is written before it is read
     s.timer.clear();
     s.steps        = 0;
+    s.time         = 0.0;
     s.lastDt       = 0.0f;
     s.drawingDirty = true;
 }
@@ -439,11 +529,13 @@ void GpuSolver::resize(const GridSize& newSize) {
     auto fields = std::make_unique<Fields>();
     fields->allocate(newSize);  // also sets them to zero
     s.f    = std::move(fields);
+    s.colour.reset();  // the next step makes it again
     s.grid = newSize;
     s.multigridDirty = true;
     clearObstacles();  // they described the old grid
     s.timer.clear();
     s.steps        = 0;
+    s.time         = 0.0;
     s.lastDt       = 0.0f;
     s.drawingDirty = true;
 }
@@ -456,6 +548,11 @@ long long          GpuSolver::stepCount() const { return impl_->steps; }
 bool               GpuSolver::hasObstacles() const { return impl_->hasObstacles(); }
 PressureSettings&       GpuSolver::pressure() { return impl_->pressureSettings; }
 const PressureSettings& GpuSolver::pressure() const { return impl_->pressureSettings; }
+
+SourceColours&          GpuSolver::sourceColours() { return impl_->sourceColours; }
+const SourceColours&    GpuSolver::sourceColours() const { return impl_->sourceColours; }
+
+SourceShape&            GpuSolver::sourceShape() { return impl_->sourceShape; }
 
 PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const PressureSettings& settings) {
     Impl& s = *impl_;
@@ -546,6 +643,12 @@ void GpuSolver::clearObstacles() {
 unsigned GpuSolver::densityTexture() const {
     impl_->updateDrawing();
     return impl_->f->drawing.id();
+}
+
+unsigned GpuSolver::colourTexture() const {
+    if (!impl_->colour) return 0;
+    impl_->updateDrawing();
+    return impl_->colour->drawing.id();
 }
 
 DensityView GpuSolver::density() const {

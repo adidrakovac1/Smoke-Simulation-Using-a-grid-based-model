@@ -1,9 +1,11 @@
 // smoke_gpu_compare (G3, GPU/README.md): runs the same scenario on the CPU reference (Solver/) and on the GPU and
 // prints how far apart the results are, and how long a step takes on each.
 //
-//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada]
+//   smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--scena zgrada] [--sor cpu|gpu]
 //
 // --scena zgrada runs only the building (D31) on its own grid; its fire door starts to close after a third of the steps.
+// --sor gpu: red-black SOR as the GPU version really runs it, without the solid cells (D32). The default here is the rule
+// of the CPU, so that both compute the same thing and a difference means an error.
 // Every scenario switches on other parts of the step, so a difference points to the stage that causes it.
 // Exit codes: 0 = finished and every value is finite, 1 = error or NaN/Inf, 2 = no OpenGL 4.1+.
 
@@ -128,13 +130,15 @@ Difference compare(const smoke::DensityView& a, const smoke::DensityView& b) {
     return d;
 }
 
-bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke::gpu::GpuPath path) {
+bool run(const Scenario& scenario, const smoke::GridSize& grid, int steps, smoke::gpu::GpuPath path,
+         bool sorSkipsSolids) {
     smoke::SolverConfig config;
     config.grid    = grid;
     config.params  = scenario.params;
     config.backend = smoke::Backend::CpuParallel;  // bit-identical to Serial for any number of threads (D19)
     smoke::SmokeSolver    cpu(config);
     smoke::gpu::GpuSolver gpu(grid, scenario.params, path);
+    gpu.pressure().sorSkipsSolids = sorSkipsSolids;
 
     std::printf("\n%s | %dx%dx%d, %d koraka\n", scenario.name, grid.nx, grid.ny, grid.nz, steps);
     std::vector<double> cpuMs, gpuMs;
@@ -199,13 +203,14 @@ Scenario buildingScenario(int steps) {
 
 int main(int argc, char** argv) {
     int         steps = 100, n = 64;
-    bool        building = false;
+    bool        building = false, sorSkipsSolids = false;
     std::string wantedPath;
     for (int a = 1; a + 1 < argc; a += 2) {
         if (std::strcmp(argv[a], "--koraci") == 0) steps = std::max(1, std::atoi(argv[a + 1]));
         else if (std::strcmp(argv[a], "--mreza") == 0) n = std::max(8, std::atoi(argv[a + 1]));
         else if (std::strcmp(argv[a], "--put") == 0) wantedPath = argv[a + 1];
         else if (std::strcmp(argv[a], "--scena") == 0) building = std::strcmp(argv[a + 1], "zgrada") == 0;
+        else if (std::strcmp(argv[a], "--sor") == 0) sorSkipsSolids = std::strcmp(argv[a + 1], "gpu") == 0;
     }
     smoke::gpu::GpuContext context;
     std::string            error;
@@ -219,9 +224,9 @@ int main(int argc, char** argv) {
     std::printf("%s | OpenGL %s | put %s\n", context.info().renderer.c_str(), context.info().version.c_str(),
                 smoke::gpu::pathName(path));
     try {
-        if (building) return run(buildingScenario(steps), smoke::scenes::buildingGrid(0.1f), steps, path) ? 0 : 1;
+        if (building) return run(buildingScenario(steps), smoke::scenes::buildingGrid(0.1f), steps, path, sorSkipsSolids) ? 0 : 1;
         bool ok = true;
-        for (const Scenario& s : scenarios()) ok = run(s, smoke::GridSize{n, n, n}, steps, path) && ok;
+        for (const Scenario& s : scenarios()) ok = run(s, smoke::GridSize{n, n, n}, steps, path, sorSkipsSolids) && ok;
         return ok ? 0 : 1;
     } catch (const std::exception& e) {
         std::printf("GRESKA: %s\n", e.what());

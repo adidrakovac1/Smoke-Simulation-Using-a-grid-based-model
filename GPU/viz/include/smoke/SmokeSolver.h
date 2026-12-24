@@ -11,6 +11,7 @@
 #include "smoke/SolverConfig.h"
 #include "smoke/StepTimings.h"
 #include "smokegpu/PressureSettings.h"
+#include "smokegpu/SourceColours.h"
 
 #include <memory>
 
@@ -26,6 +27,7 @@ class GpuDensity {
 public:
     explicit GpuDensity(const gpu::GpuSolver& solver) : solver_(&solver) {}
     unsigned texture() const;
+    unsigned colourTexture() const;  // 0 = one colour for all smoke
     GridSize size() const;
     operator DensityView() const;
 
@@ -33,9 +35,15 @@ private:
     const gpu::GpuSolver* solver_;
 };
 
-/// The pressure solver of the smoke boxes in smoke_gpu_viz, chosen in its own panel (viz/src/main.cpp): the scenes
-/// keep their solver private and know nothing about multigrid (D30).
-gpu::PressureSettings& gpuPressureSettings();
+/// Settings that only the GPU version has, chosen in their own panels (viz/src/main.cpp): the scenes keep their solver
+/// private and know nothing about multigrid (D30) or colours per source (D32). step() reads them.
+struct GpuSceneSettings {
+    gpu::PressureSettings pressure;
+    gpu::SourceColours    colours;
+    bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
+    int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
+};
+GpuSceneSettings& gpuSceneSettings();
 
 class SmokeSolver {
 public:

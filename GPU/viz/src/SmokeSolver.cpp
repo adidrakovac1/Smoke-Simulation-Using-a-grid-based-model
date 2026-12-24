@@ -4,9 +4,12 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+
 namespace smoke {
 
 unsigned GpuDensity::texture() const { return solver_->densityTexture(); }
+unsigned GpuDensity::colourTexture() const { return solver_->colourTexture(); }
 GridSize GpuDensity::size() const { return solver_->gridSize(); }
 GpuDensity::operator DensityView() const { return solver_->density(); }
 
@@ -17,13 +20,17 @@ SmokeSolver::SmokeSolver(const SolverConfig& config)
 }
 SmokeSolver::~SmokeSolver() = default;
 
-gpu::PressureSettings& gpuPressureSettings() {
-    static gpu::PressureSettings settings;
+GpuSceneSettings& gpuSceneSettings() {
+    static GpuSceneSettings settings;
     return settings;
 }
 
 void SmokeSolver::step(float dt) {
-    gpu_->pressure() = gpuPressureSettings();
+    GpuSceneSettings& settings = gpuSceneSettings();
+    gpu_->pressure()      = settings.pressure;
+    gpu_->sourceColours() = settings.colours;
+    gpu_->sourceShape()   = settings.sourcesAsSpheres ? gpu::SourceShape::Sphere : gpu::SourceShape::Fire;
+    settings.sourceCount  = 1 + std::clamp(params().extraSourceCount, 0, kMaxSources - 1);
     gpu_->step(dt);
 }
 void SmokeSolver::step() { step(params().dt); }

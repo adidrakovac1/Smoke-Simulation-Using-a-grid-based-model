@@ -17,7 +17,8 @@ ove, CPU faze (D8); **D27 (2026-12-13):** GPU je idući dio projekta, u folderu 
 CPU referenca; **D28 (2026-12-16):** GPU je OpenGL 4.3 compute, gradi se i pokreće odvojeno, i zbog njega se ništa u
 `Solver/`, `Integration/` i `Renderer/` ne mijenja; **D29 (2026-12-23):** samo OpenGL, na macOS-u (4.1) iste formule
 rade kroz fragment shadere (bez Metala i CUDA-e); **D30 (2026-12-23):** GPU ima multigrid za pritisak (samo `GPU/`, CPU ga nema); **D31 (2026-12-24):** scena
-zgrade na dva sprata postoji samo u `GPU/`; `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
+zgrade na dva sprata postoji samo u `GPU/`; **D32, D33 (2026-12-24):** na GPU-u SOR preskače zidove, dim ima boje po izvoru, a zgrada se
+uređuje kao kuća; `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
 red-black SOR i spavanje niti (`ThreadWait::Block`, niži CPI) su opcije koje mijenjaju rezultat ili brzinu;
 zadani `SmokeParams{}` je i dalje referenca, a vizualizacija koristi red-black SOR (MATH.md 5.1). Ostale tehnike
 koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.

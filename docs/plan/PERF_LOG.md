@@ -1315,3 +1315,27 @@ Ponoviti: `GPU/build/smoke_gpu_pressure --mreza 128` i `--scena kuca`.
 - U zgradi osnova Jacobi i SOR ne ide ispod 12% ni s više iteracija, pa S tamo nema puno značenje.
 - Širenje dima u zgradi i gubitak dima sa SOR-om: `GPU/README.md`, odjeljak 7.
 - **Nije izmjereno:** put `compute`, PC-2, CPU sa svim nitima.
+
+### GPU-003: red-black SOR preskače ćelije unutar prepreka (D32): ZADRŽATI (ispravka greške)
+
+- **Hipoteza:** po CPU pravilu SOR računa i ćelije unutar zida, a crne ćelije uz zid čitaju taj pogrešan pritisak. Bez njih greška
+  treba padati s brojem iteracija, a vrijeme iteracije ostati približno isto.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, `smoke_gpu_pressure --scena zgrada --ponavljanja 10
+  --sor cpu|gpu`, 240x64x192, poslije 60 koraka, jedno zagrijavanje, ista sesija. Greška je RMS ostatak prema p = 0; svaka
+  varijanta ima svoje stanje poslije 60 koraka.
+
+| Iteracija | Greška, CPU pravilo | Greška, preskače | CPU pravilo, ms (min do max) | Preskače, ms (min do max) | S | Δ |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 37,8% | 44,8% | 6,16 (5,29 do 7,14) | 6,54 (5,64 do 7,34) | 0,94 | -6,2% |
+| 6 | 16,5% | 20,5% | 11,22 (11,13 do 11,88) | 12,01 (11,91 do 12,47) | 0,93 | -7,0% |
+| 12 | 12,1% | 9,5% | 20,09 (19,93 do 20,76) | 21,59 (21,37 do 22,15) | 0,93 | -7,5% |
+| 24 | 11,9% | 4,8% | 37,88 (37,39 do 39,04) | 40,81 (40,61 do 42,63) | 0,93 | -7,7% |
+| 48 | 12,1% | 2,8% | 74,17 (72,73 do 75,38) | 79,76 (78,62 do 81,41) | 0,93 | -7,5% |
+| 96 | 12,3% | 1,9% | 144,42 (143,69 do 147,19) | 157,04 (156,46 do 158,37) | 0,92 | -8,7% |
+
+- Iteracija je oko 7% sporija, a greška više ne staje na 12%, nego pada do 1,9%. Sa 6 iteracija ostatak nije manji (20,5% prema
+  16,5%): dobit je u dimu koji se više ne gubi (27 130 -> 96 522 poslije 300 koraka, `GPU/README.md`, odjeljak 7).
+- **Okvirno, nije po protokolu** (po jedno pokretanje, srednje vrijeme slike, 500 slika, pogled niz hodnik s bojama): 196,5 ms -> 122,4 ms kad
+  se zrak prema svjetlu prekine čim ostane manje od 0,1% svjetla, i 79,4 ms kad se uz to boja crta iz 16-bitne teksture. Zadnji
+  broj je iz scene poslije D33, pa nije čisto poređenje.
+- **Nije izmjereno:** put `compute`, PC-2, cijena boja po protokolu.

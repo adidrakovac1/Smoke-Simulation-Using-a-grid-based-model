@@ -5,7 +5,8 @@
 //      a) runs a small kernel (check_neighbours.glsl) and compares every cell with the CPU result;
 //      b) checks that filling a field reaches every cell of every layer;
 //      c) runs a GpuSolver on a 64^3 grid: density zero at the start, smoke after a step, zero after reset;
-//      d) solves the pressure with multigrid (D30) and checks that the error really falls.
+//      d) solves the pressure with multigrid (D30) and checks that the error really falls;
+//      e) checks that red-black SOR does not lose smoke at walls, and that the colours follow the smoke (D32).
 //
 // Exit codes: 0 = OK, 1 = an error or a wrong result, 2 = no OpenGL 4.1+ context could be created.
 
@@ -16,6 +17,8 @@
 
 #include <glad/glad.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <string>
@@ -141,6 +144,84 @@ bool checkMultigrid(GpuPath path) {
     return start > 0.0 && end < kLimit * start;
 }
 
+// A closed room with walls two cells thick around a source, inside a 48^3 box.
+smoke::ObstacleGrid room(const smoke::GridSize& g) {
+    smoke::ObstacleGrid o(g);
+    for (int k = 1; k <= g.nz; ++k)
+        for (int j = 1; j <= g.ny; ++j)
+            for (int i = 1; i <= g.nx; ++i) {
+                const int wall = std::min({i - 9, 40 - i, 28 - j, k - 9, 40 - k});  // the floor is the box
+                if (wall == 0 || wall == 1) o.set(i, j, k, smoke::CellType::Solid);
+            }
+    return o;
+}
+
+// Nothing can leave the room, so the amount of smoke must not depend much on the pressure solver. SOR that also relaxes
+// the solid cells loses a large part of it; well converged Jacobi is the measure.
+bool checkWalls(GpuPath path) {
+    constexpr double kLimit = 0.7;  // measured on PC-1: 0.84 without the solid cells, 0.32 with them
+    const smoke::GridSize grid{48, 48, 48};
+    const auto smokeAfter = [&](smoke::PressureSolver method, int iterations, bool skip) {
+        smoke::SmokeParams p;
+        p.pressureSolver    = method;
+        p.jacobiIterations  = iterations;
+        p.sorOmega          = 1.5f;
+        p.warmStartPressure = true;
+        p.dt                = 1.0f / 15.0f;
+        p.buoyancyBeta      = 22.5f;  // a strong fire, as in the building scene: with weak smoke there is no loss
+        p.source.temperatureRate = 40.0f;
+        GpuSolver solver(grid, p, path);
+        solver.pressure().sorSkipsSolids = skip;
+        solver.setObstacles(room(grid));
+        for (int s = 0; s < 100; ++s) solver.step();
+        return totalDensity(solver);
+    };
+    const double jacobi = smokeAfter(smoke::PressureSolver::Jacobi, 80, true);
+    const double sor    = smokeAfter(smoke::PressureSolver::RedBlackGaussSeidel, 6, true);
+    const double asCpu  = smokeAfter(smoke::PressureSolver::RedBlackGaussSeidel, 6, false);
+    std::printf("  dim u zatvorenoj sobi: Jacobi 80 = %.4g, SOR 6 = %.4g, SOR 6 po CPU pravilu = %.4g (granica %.1f od Jacobija)\n",
+                jacobi, sor, asCpu, kLimit);
+    return jacobi > 0.0 && sor > kLimit * jacobi;
+}
+
+// Two sources, red and blue, obstacles and fading. Every bit of smoke comes from a coloured source, so the amount in the
+// colour texture must equal the density, and red + blue must equal the amount.
+bool checkColours(GpuPath path) {
+    const smoke::GridSize grid{48, 48, 48};
+    smoke::SmokeParams p;
+    p.source.x             = 0.35f;
+    p.extraSourceCount     = 1;
+    p.extraSources[0]      = p.source;
+    p.extraSources[0].x    = 0.65f;
+    p.fadeRate             = 0.05f;
+    p.fadeFloor            = 0.001f;
+    GpuSolver solver(grid, p, path);
+    solver.setObstacles(room(grid));
+    if (solver.colourTexture() != 0) return false;
+    solver.sourceColours().enabled = true;
+    solver.sourceColours().rgb[0]  = {1.0f, 0.0f, 0.0f};
+    solver.sourceColours().rgb[1]  = {0.0f, 0.0f, 1.0f};
+    for (int s = 0; s < 60; ++s) solver.step();
+
+    const smoke::DensityView d = solver.density();
+    std::vector<float> tint(static_cast<size_t>(grid.nx) * static_cast<size_t>(grid.ny) * static_cast<size_t>(grid.nz) * 4);
+    glBindTexture(GL_TEXTURE_3D, solver.colourTexture());
+    glGetTexImage(GL_TEXTURE_3D, 0, GL_RGBA, GL_FLOAT, tint.data());
+    glBindTexture(GL_TEXTURE_3D, 0);
+    double red = 0.0, blue = 0.0, worst = 0.0, most = 0.0;
+    for (size_t c = 0; c < tint.size() / 4; ++c) {
+        const float* t = &tint[4 * c];
+        worst = std::max({worst, std::fabs(double(t[3]) - d.origin[c]), std::fabs(double(t[0]) + t[2] - t[3]),
+                          std::fabs(double(t[1]))});
+        most  = std::max(most, double(d.origin[c]));
+        red += t[0];
+        blue += t[2];
+    }
+    std::printf("  boje: crveni dim %.4g, plavi %.4g, najveca razlika od gustine %.3g (najveca gustina %.3g)\n", red, blue,
+                worst, most);
+    return red > 0.0 && blue > 0.0 && worst < 1e-3 * most;  // the drawing texture has 16-bit floats, 11 bits of precision
+}
+
 } // namespace
 
 int main() {
@@ -166,6 +247,8 @@ int main() {
             ok = checkFill() && ok;
             ok = checkSolver(path) && ok;
             ok = checkMultigrid(path) && ok;
+            ok = checkWalls(path) && ok;
+            ok = checkColours(path) && ok;
             const GLenum glError = glGetError();
             if (glError != GL_NO_ERROR) {
                 std::printf("  GRESKA: OpenGL greska 0x%x\n", glError);
