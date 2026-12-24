@@ -1483,3 +1483,57 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
   Upola manje podataka tako mnogo ubrza korak, pa je vjerovatno da GPU na M4 najviše čeka memoriju, koju dijeli s CPU-om.
 - **Greška u postupku:** taj 16-bitni program je prvo greškom izmjeren kao rezultat (S = 3,16), jer `make` nije ponovo preveo fajlove vraćene u istoj sekundi. Otkriveno provjerom tačnosti; mjerenje je ponovljeno.
 - **Nije izmjereno:** put `compute` i PC-2.
+
+### GPU-008: zavisi li dim u zgradi od `dt` (samo mjerenje)
+
+- **Pitanje (Ermin, PR #22):** od D37 `dt` prati FPS, pa brži računar uradi više kraćih koraka za istu sekundu. Mijenja li to izgled?
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, kod `a3bf961`, `smoke_gpu_viz`, zgrada 240x64x192 sa zadanim postavkama, 20 s simuliranog vremena.
+  `SMOKE_BUILDING_DT=<s> SMOKE_BUILDING_LOG=1`. Po jedno pokretanje; isti `dt` daje isti ispis (provjereno za 1/15 s). Zbir gustine:
+
+| `dt` | Koraka | Kuhinja (vatra) | Hodnik | Ostatak prizemlja | Ukupno | Prema 1/15 s |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1/15 s | 300 | 48 278 | 10 136 | 29 316 | 87 789 | – |
+| 1/30 s | 600 | 50 977 | 7 327 | 13 993 | 72 306 | -18 % |
+| 1/60 s | 1200 | 44 200 | 7 359 | 15 461 | 67 030 | -24 % |
+| 1/75 s | 1500 | 42 082 | 7 344 | 16 748 | 66 175 | -25 % |
+| 1/120 s | 2400 | 39 089 | 7 572 | 18 439 | 65 104 | -26 % |
+
+- **Zaključak:** da, izgled zavisi od `dt`. Najveći skok je između 1/15 i 1/30 s; od 1/30 do 1/120 s ukupna količina padne još 10 %. Uzrok nije ispitan (razmazivanje advekcije samo po sebi
+  ne objašnjava manju ukupnu količinu). S se ne mijenja, jer mjerni programi imaju stalan `dt`.
+- **Greška u postupku:** prva serija je odbačena, jer je prozor primao miša i tastere tokom mjerenja. Sada ih uz `SMOKE_BUILDING_DT` ne prima.
+
+### GPU-009: nagib ventilatora dalje od vatre (samo prozor, ne brzina)
+
+- **Pitanje (Adi):** zašto ventilator slabije pomjera dim kad se odmakne od izvora i dok se vuče.
+- **Mjerenje:** 2026-12-24, PC-1, zgrada poslije 40 s punjenja, zatim 3 s s ventilatorom, `dt` = 1/30 s, multigrid s jednim ciklusom. Po jedno pokretanje, privremeni program (nije sačuvan).
+  „Pomjeren dim“ je pola zbira razlika gustine prema istom stanju bez ventilatora; u njemu je i haotično razilaženje, pa se čita samo unutar iste lokacije.
+
+| Mjesto | Nagib | Zrak u mlazu, stoji / vuče se 2 m/s | Pomjeren dim, stoji | Pomjeren dim, vuče se 2 m/s |
+| :--- | ---: | ---: | ---: | ---: |
+| kuhinja, uz vatru | 15° | 3,73 / 3,10 m/s | 33 630 | 40 824 |
+| kuhinja, uz vatru | 35° | 3,61 / 3,05 m/s | 45 142 | 57 811 |
+| istočna soba | 15° | 3,81 / 3,17 m/s | 11 298 | 14 351 |
+| istočna soba | 35° | 3,69 / 3,10 m/s | 14 929 | 18 229 |
+| hodnik (skoro bez dima) | 15° | 3,81 / 3,18 m/s | 10 792 | 11 271 |
+| hodnik (skoro bez dima) | 35° | 3,68 / 3,04 m/s | 10 623 | 11 345 |
+
+- **Zaključak:** mlaz je svuda skoro jednako jak, ali je dim pod plafonom: u istočnoj sobi je gustina 1,53 na 2,5 do 3 m, a 0,05 na 1 do 1,5 m. Zadani nagib novog ventilatora je zato 35°.
+- **Prvi ventilator ostaje na 10°:** s 35° je u hodniku poslije 400 koraka 6 395 dima umjesto 13 395.
+
+### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
+
+- **Hipoteza (Ermin, PR #22):** `setObstacles` pri pomjeranju pravi novu 3D teksturu i puni je dvaput. Ako se napravi jednom, poziv treba biti kraći.
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, Release, `smoke_gpu_compare --samo gpu`, 10 krugova naizmjenično poslije zagrijavanja. **Na bateriji i u Low Power Modu**, pa vrijedi samo odnos
+  prije / sada, ne apsolutna vremena. Prije: `GpuSolver.cpp` iz `e4c497e`; sada: `a3bf961`. `setObstacles` je prosjek poziva, jer samo neki otkriju ćeliju.
+
+| Slučaj | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada, `setObstacles` | 22,45 (21,37 do 23,24) | 20,92 (20,29 do 22,11) | 1,07 | 6,8 % |
+| 128³ pomična prepreka, `setObstacles` | 16,11 (14,89 do 17,21) | 15,11 (13,97 do 15,88) | 1,07 | 6,3 % |
+| zgrada, korak | 20,89 (20,22 do 21,74) | 21,96 (20,63 do 22,55) | 0,95 | -5,1 % |
+| 128³ pomična prepreka, korak | 15,54 (14,69 do 17,55) | 14,99 (14,04 do 16,12) | 1,04 | 3,5 % |
+
+- **Zaključak:** mali dobitak u `setObstacles`, a rasponi se djelimično preklapaju. Kod koraka nije mijenjan, pa su -5 i +3,5 % šum; dobitak od 7 % je istog reda. Izmjena ostaje jer uklanja nepotreban posao, a ne zbog dokazanog ubrzanja.
+- **Dijelovi `setObstacles`** (zgrada, 3 pokretanja, čekanje GPU-a poslije svakog dijela, medijan): petlja po ćelijama na CPU-u 3,1 ms, upis ćelija 4,0, brzina i dim u zidovima 3,6. Kad se otkrije ćelija (45 od 144
+  poziva) još: petlje na CPU-u 7,3, **nova tekstura s nulama 5,6 (sada uklonjeno)**, upis 4,2, shaderi 3,8. Najviše bi donijelo raditi samo na dijelu mreže oko prepreke; nije urađeno.
+- **Nije izmjereno:** na punjaču, put `compute` i PC-2.

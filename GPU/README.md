@@ -6,7 +6,7 @@ compute shaderi na Windowsu i Linuxu (4.3+), fragment shaderi na macOS-u (4.1), 
 
 > **Status (2026-12-23):** sve faze simulacije rade na GPU-u (G2), poređenje s CPU-om postoji (G3, mjerenja nisu
 > završena), a scena kuće i scena dima iz CPU dijela rade s GPU dimom (G4). Pritisak se može
-> rješavati i multigridom (D30, odjeljak 6). Provjereno na Macu, na Windowsu još nije.
+> rješavati i multigridom (D30, odjeljak 6). Provjereno na Macu, a na Windowsu je Ermin 2026-12-24 potvrdio oba puta (pregled PR-a #22).
 
 ## 1. Pravila: GPU je potpuno odvojen od CPU dijela (D28)
 
@@ -52,7 +52,7 @@ Rezultat na računarima:
 | Računar | GPU | OpenGL | Rezultat |
 | :--- | :--- | :--- | :--- |
 | PC-1 (Apple M4, macOS) | Apple M4 | 4.1 | kod 0, put `fragment` (provjereno 2026-12-23) |
-| PC-2 (Ryzen 5 5500, Windows) | nije provjereno | nije provjereno | nije pokrenuto |
+| PC-2 (Ryzen 5 5500, Windows) | RTX 4060 Ti (drajver 610.88) | 4.6 | kod 0, putevi `compute` i `fragment` (Ermin, 2026-12-24, kod `e4c497e`) |
 
 ### Scena kuće s GPU dimom (`smoke_gpu_viz`)
 
@@ -74,11 +74,16 @@ kopira gustinu na CPU samo za te brojeve.
 
 ### Poređenje s CPU-om (`smoke_gpu_compare`)
 
-`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu]` pokreće četiri scenarija
+`./GPU/build/smoke_gpu_compare [--koraci N] [--mreza N] [--put compute|fragment] [--sor cpu|gpu] [--faze ne|cekanje|upiti] [--pakovano da|ne] [--samo cpu|gpu] [--kopija ne|da]` pokreće četiri scenarija
 na oba i ispisuje razliku i vrijeme koraka. Prvi rezultat (PC-1, Apple M4, put `fragment`, 64³, 100 koraka): relativna L1 razlika
 gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je strujanje haotično: na mreži kuće
 (192x40x152) se poslije 200 koraka i CPU s izvorom promijenjenim za 1e-6 razlikuje od običnog CPU-a isto koliko i GPU
 (L1 oko 0,45). SOR ovdje radi po CPU pravilu (`--sor cpu`, zadano), jer GPU inače preskače ćelije zida (D32). Zato se tolerancija mora zadati za mali broj koraka, a ne za dug rad scene.
+
+- **Granica (Erminov prijedlog, PR #22):** relativna L1 razlika na 10. koraku smije biti najviše 1e-5, inače program završi s kodom 1. Izmjereno je tu
+  najviše 1,5e-6 (PC-1) i 1,3e-6 (PC-2), oba puta u zgradi. Kasniji koraci se samo ispisuju. Ne provjerava se s `--sor gpu` kad ima prepreka.
+- **Pogrešna opcija ili vrijednost** (npr. `--put fragmnt`) je greška, kod 1.
+- **S je samo za korak.** Kad se prepreke pomjeraju, ispisuje se i prosječno vrijeme `setObstacles` i S s njim, a sa `--kopija da` i kopija gustine na CPU i S s njom.
 
 **S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-007; 32³ je mjeren samo prije D36, S = 0,30 do 0,69):
 
@@ -91,6 +96,19 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 | zgrada | 2,95 mil. | – | – | **2,25** |
 
 **Za S se CPU i GPU mjere odvojeno** (`--samo gpu`, pa `--samo cpu`): kad se smjenjuju, na M4 usporavaju jedno drugo (GPU-007).
+
+**PC-2** (Ryzen 5 5500, 6 niti; RTX 4060 Ti, put `compute`; izmjerio Ermin, medijan 10 krugova, samo korak; brojevi su iz pregleda PR-a #22 i još nisu u `PERF_LOG.md` ni u `perf/results.csv`):
+
+| Mreža | S, Jacobi | S, SOR | S, prepreke i ventilator |
+| :--- | ---: | ---: | ---: |
+| 64³ | 16,1 | 5,9 | 7,6 |
+| 96³ | 12,8 | 13,0 | 13,7 |
+| 128³ | 9,3 | 11,9 | 11,2 |
+| 192³ | 8,6 | 14,4 | 11,9 |
+| zgrada | – | – | **14,6** (70,2 / 4,81 ms) |
+
+Dok se vrata zgrade kreću, `setObstacles` tamo traje oko 11 do 14 ms na GPU-u i 24 do 32 ms na CPU-u, a kopija gustine oko 10 ms: oboje duže od samog koraka.
+Najsporija faza su tamo sile (1,49 ms), pa divergencija + gradijent (1,26) i pritisak (1,21).
 
 **Vrijeme po fazama prije D36** (`--faze cekanje`, 10 krugova; PERF_LOG.md, GPU-006). Poslije D36 je pritisak 5,33 ms, ostalo je približno isto (GPU-007):
 
@@ -132,18 +150,18 @@ Metal i CUDA se ne koriste ([`metal/README.md`](metal/README.md)).
 
 | Korak | Šta | Kriterij završetka | Status |
 | :--- | :--- | :--- | :--- |
-| **G0** | `smoke_gpu_check`: OpenGL kontekst bez prozora, probni shader na svakom dostupnom putu, poređenje s CPU-om | kod 0 na Macu i na Windowsu | na Macu prolazi; na Windowsu nije pokrenuto, pa put `compute` još nije potvrđen |
+| **G0** | `smoke_gpu_check`: OpenGL kontekst bez prozora, probni shader na svakom dostupnom putu, poređenje s CPU-om | kod 0 na Macu i na Windowsu | urađeno, oba puta (Windows: Ermin, 2026-12-24) |
 | **G1** | kostur `GpuSolver`: polja kao 3D teksture (D29), `reset`, `resize`, `density()` | gustina je nula poslije `reset` | urađeno; provjera je dio `smoke_gpu_check` |
-| **G2** | sve faze kao `GridKernel` formule, redoslijedom iz MATH.md, odjeljak 2, s preprekama; vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | urađeno (put `fragment` provjeren, `compute` nije pokrenut) |
-| **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi; tolerancija i mjerenja po protokolu nisu urađeni |
-| **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`) sa scenama iz `Integration/` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | urađeno na Macu; na Windowsu nije pokrenuto |
+| **G2** | sve faze kao `GridKernel` formule, redoslijedom iz MATH.md, odjeljak 2, s preprekama; vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | urađeno (provjerena oba puta) |
+| **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi i provjerava toleranciju; mjerenja s PC-2 još nisu upisana |
+| **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`) sa scenama iz `Integration/` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | urađeno na Macu; na Windowsu se sve tri scene crtaju, a miš i vrata nisu provjereni |
 | **G5** | složenija GPU verzija, da se pokaže brzina GPU-a (odjeljak 5) | svaka izmjena posebno izmjerena | multigrid urađen (D30, odjeljak 6), zgrada na dva sprata (D31, odjeljak 7) |
 
 Napomene:
 
 - **G3.** CPU referenca se linka iz `Solver/` preko `add_subdirectory` u build folder GPU-a, s isključenim
-  CPU programima i testovima. Fajlovi u `Solver/` ostaju isti. Mjeri se i ubrzanje samog koraka i
-  ubrzanje s kopijom gustine GPU → CPU, jer je kopija stvarni trošak za vizualizaciju.
+  CPU programima i testovima. Fajlovi u `Solver/` ostaju isti. Mjeri se ubrzanje samog koraka, a sa
+  `--kopija da` i s kopijom gustine GPU → CPU. Prozor tu kopiju ne pravi (crta iz teksture), osim za brojeve panela kuće.
 - Izmjene u `Integration/` za CPU automatski ulaze i u GPU vizualizaciju (G4). Ako neka izmjena sruši GPU
   build, popravlja se u `GPU/`.
 
@@ -302,12 +320,18 @@ pod plafonom. Dim u hodniku (zbir gustine, po jedno pokretanje):
 | u kuhinji iza vatre, prema vratima (sada zadano mjesto) | 4 737 | 23 880 | 275 |
 
 **Zadano u prozoru (D37, 2026-12-24).** Izvori griju 10/s kao u CPU kući (u `scenes/Building.cpp`, za mjerne programe, ostaje do 40/s);
-poluprečnik i gustina su isti kao tamo. Ventilator: 6 m/s, poluprečnik 0,5 m, širenje 0,05, odziv 8/s, nagib 15° (prvi 10°). Razlog: uz 40/s uzgon nadjača mlaz od
+poluprečnik i gustina su isti kao tamo. Ventilator: 6 m/s, poluprečnik 0,5 m, širenje 0,05, odziv 8/s, nagib 35° (prvi 10°). Razlog: uz 40/s uzgon nadjača mlaz od
 3 m/s, na CPU-u isto kao na GPU-u. Pomak težišta dima niz mlaz poslije 60 koraka (kuhinja, ventilator 1,3 m od vatre, po jedno pokretanje, 40/s):
 0,50 m na CPU-u i 0,52 m na GPU-u s mlazom od 3 m/s, 2,39 m s novim (bez nagiba). Tabela iznad je sa starim vrijednostima.
 
+**Zašto ventilator dalje od vatre izgleda slabiji (GPU-009).** Zrak u mlazu je svuda skoro jednako brz, i dok se ventilator vuče (3,7 do 3,9 m/s kad stoji, oko 3,1 kad se
+vuče 2 m/s). Ali dim je dalje od vatre samo pod plafonom, a mlaz s nagibom 15° prolazi ispod njega. S 35° pomjeri oko trećinu više dima, pa je to sada zadano za nove
+ventilatore, a dugme `Nagni u dim` isto uradi postojećem. Prvi ventilator ostaje na 10°, jer gura dim kroz vrata kuhinje: s 35° ga u hodnik stigne upola manje. Gdje dima nema, ili je svuda
+jednako gust, ni jak mlaz se ne vidi.
+
 **Vrijeme (D37).** Prozor računa korak svake slike, a `dt` prati vrijeme između slika (najviše 1/15 s, najviše dva koraka), pa brzina dima ne
 zavisi od FPS-a. Snimci (`SMOKE_SCENE_SHOT_FILE`) zadržavaju stalni `dt` = 1/15 s.
+**Izgled ipak zavisi od FPS-a (GPU-008):** poslije istih 20 s u zgradi ima 24 % manje dima s `dt` = 1/60 s nego s 1/15 s, a ispod 1/30 s su razlike male. Prijedlog je u odjeljku 11, tačka 8.
 
 **Boje dima.** `Svaki izvor svoja boja` daje svakom izvoru boju koja se bira u panelu. Uz gustinu se nosi još jedno polje (boja puta
 količina, i količina) istom advekcijom, pa se boje miješaju prema količini dima. Dim ispušten dok su boje isključene crta se
@@ -370,12 +394,11 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 
 ## 11. Otvorena pitanja (odlučuje tim)
 
-1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
-   veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
+1. **Tolerancija** pri poređenju s CPU referencom: ugrađena je Erminova granica, L1 najviše 1e-5 na 10. koraku (odjeljak 2). Tim treba da je potvrdi.
 2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
    nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
-3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). CPU i dalje gubi dim uz zidove, pa se u scenama s
+3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32, Adi). Popraviti i CPU ili navesti kao ograničenje? D30 i D32 mijenjaju rezultat, pa oba traže potvrdu tima. CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
 4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa po jednim korakom po slici i kraćim `dt` (odjeljak "Vrijeme"). Za više
    FPS bi mogla računati korak na svaku drugu sliku, a između prelivati gustinu. Protiv: još jedna tekstura, a slike s korakom i bez njega
@@ -387,16 +410,19 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    napolje, zatvorena ga vraća u sobu. Kanal mora biti širok bar oko 0,5 m (ćelija je 0,1 m), a prostor simulacije viši za oko 1,6 m, jer sada
    završava na krovu: 25% više ćelija. Za: jasno pokazuje uzgon i prepreke. Protiv: sporiji korak; zgradu bez dimnjaka treba zadržati za mjerenja.
 7. **Šta još uraditi**, predloženim redom:
-   1. Windows: provjera ispod i S prema CPU-u sa svim nitima. Bez toga nema glavnog rezultata projekta.
+   1. Windows: S je izmjeren (odjeljak 2); upisati ga u PERF_LOG.md i `perf/results.csv`, i završiti provjeru ispod.
    2. Skaliranje: na PC-1 urađeno (GPU-005); ponoviti na PC-2.
    3. Vrijeme po fazama: na PC-1 (`fragment`) urađeno (GPU-006), pritisak je bio najsporiji i ubrzan je (D36, GPU-007). Ponoviti na PC-2 (`compute`), pa odlučiti o daljem ubrzanju (tačka 5).
-   4. Zadati toleranciju (tačka 1), pa da `smoke_gpu_compare` sam javi grešku kad je razlika veća.
+   4. ~~Zadati toleranciju, pa da `smoke_gpu_compare` sam javi grešku~~ urađeno (tačka 1).
    5. Izvještaj i prezentacija: GPU dio, grafik S prema veličini mreže i slike scene.
    6. Tek onda dodaci: peć s dimnjakom, tačnija advekcija (MacCormack, [Crane07]) za oštriji dim.
 
+8. **Stalan `dt` u prozoru zgrade?** (Erminov prijedlog, GPU-008.) Prijedlog: stalnih 1/30 s uz akumulator vremena, pa izgled ne zavisi od računara. Protiv: iznad 30 FPS neke slike
+   nemaju novi korak, pa bez prelivanja gustine kretanje može trzati (isto kao tačka 4). Mijenja D37.
+
 ### Šta treba provjeriti na Windowsu (PC-2)
 
-Put `compute` nikad nije pokrenut: shaderi su samo prevedeni alatom `glslang`, bez greške.
+Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Ostaje: miš, svih 13 vrata, pogled odozgo, promjena veličine prozora, finija mreža i unos mjerenja.
 
 1. `smoke_gpu_check` završi s kodom 0 i ispiše oba puta (`compute` i `fragment`).
 2. `smoke_gpu_compare --put compute` i `--put fragment`: relativna L1 razlika reda 1e-5, kao na PC-1, bez NaN.
