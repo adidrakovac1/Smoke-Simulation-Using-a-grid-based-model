@@ -123,6 +123,7 @@ void VolumeRaymarchPass::Draw(const Camera& camera, const Texture3D& density, co
     m_shader->SetUniform("u_CameraPos", camera.GetPosition());
     m_shader->SetUniform("u_BoxMin", boxMin);
     m_shader->SetUniform("u_BoxSize", boxSize);
+    m_shader->SetUniform("u_ClipTop", how.clipTop);
     m_shader->SetUniform("u_Steps", std::clamp(settings.steps, 8, 512));
     m_shader->SetUniform("u_LightSteps", std::clamp(settings.lightSteps, 0, 32));
     m_shader->SetUniform("u_Absorption", settings.absorption);

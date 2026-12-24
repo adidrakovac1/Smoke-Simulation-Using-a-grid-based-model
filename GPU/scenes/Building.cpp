@@ -153,7 +153,7 @@ std::vector<Window> makeWindows() {
 float cellSize(const GridSize& g) { return kBuildingBoxSize.x / static_cast<float>(g.nx); }
 
 // The cells whose centre is inside the block.
-void fill(ObstacleGrid& grid, const Vec3& lo, const Vec3& hi, bool moving = false) {
+void fill(ObstacleGrid& grid, const Vec3& lo, const Vec3& hi, bool moving = false, CellType type = CellType::Solid) {
     const GridSize g = grid.size();
     const float    h = cellSize(g);
     const auto range = [h](float a, float b, float origin, int n, int& first, int& last) {
@@ -167,8 +167,8 @@ void fill(ObstacleGrid& grid, const Vec3& lo, const Vec3& hi, bool moving = fals
     for (int k = k0; k <= k1; ++k)
         for (int j = j0; j <= j1; ++j)
             for (int i = i0; i <= i1; ++i) {
-                grid.set(i, j, k, CellType::Solid);
-                if (moving) grid.setMoving(i, j, k);
+                grid.set(i, j, k, type);
+                if (moving) grid.setMoving(i, j, k);  // for Porous: a gap
             }
 }
 
@@ -295,6 +295,87 @@ float moveBuildingDoor(BuildingState& state, float dt) {
     const float before = state.door, limit = kDoorSpeed * dt / kDoorTravel;
     state.door += std::clamp(state.doorGoal - state.door, -limit, limit);
     return dt > 0.0f ? (state.door - before) * kDoorTravel / dt : 0.0f;
+}
+
+const float kDoorMiddle = 0.5f * kDoorTop;
+
+const std::vector<Door>& buildingDoors() {
+    static const std::vector<Door> doors = [] {
+        std::vector<Door> d;
+        // An opening from a to b in a wall of the corridor; the leaf is on the corridor side and 0.1 m wider on both sides.
+        const auto add = [&](const char* name, int storey, bool north, float a, float b, bool fireDoor) {
+            const float y = kStorey * static_cast<float>(storey), z = north ? kHall - kWall : -kHall;
+            d.push_back({name, storey, {Part::Wood, {a - 0.1f, y, z}, {b + 0.1f, y + kDoorTop, z + kWall}}, 0, b - a + 0.3f, fireDoor});
+        };
+        add("Kuhinja (protivpozarna)", 0, false, -7.8f, -6.6f, true);
+        add("Dnevna", 0, false, -0.6f, 0.6f, false);
+        add("Ostava", 0, false, 6.6f, 7.8f, false);
+        add("Veseraj", 0, true, -7.8f, -6.6f, false);
+        add("Radionica", 0, true, 6.6f, 7.8f, false);
+        add("Stepeniste", 0, true, -1.6f, 1.6f, true);
+        d.push_back({"Glavni ulaz", 0, {Part::Wood, {-kX - 2.0f * kWall, 0.0f, -0.9f}, {-kX - kWall, kDoorTop, 0.9f}}, 2, 1.9f, false});
+        add("Spavaca 1", 1, false, -7.8f, -6.6f, false);
+        add("Spavaca 2", 1, false, -0.6f, 0.6f, false);
+        add("Spavaca 3", 1, false, 6.6f, 7.8f, false);
+        add("Spavaca 4", 1, true, -7.8f, -6.6f, false);
+        add("Ured", 1, true, 6.6f, 7.8f, false);
+        add("Stepeniste", 1, true, -1.6f, 1.6f, true);
+        return d;
+    }();
+    return doors;
+}
+
+Block buildingDoorLeaf(const Door& door, float open) {
+    Block leaf = door.closed;
+    const float by = door.travel * open;
+    (door.axis == 0 ? leaf.lo.x : leaf.lo.z) += by;
+    (door.axis == 0 ? leaf.hi.x : leaf.hi.z) += by;
+    return leaf;
+}
+
+Vec3 moveBuildingDoors(std::vector<DoorState>& states, float dt) {
+    const std::vector<Door>& doors = buildingDoors();
+    int   axis = -1;
+    bool  opening = false;
+    float fastest = 0.0f;
+    for (std::size_t n = 0; n < states.size(); ++n) {
+        DoorState& s = states[n];
+        s.moving = false;
+        if (s.open == s.goal || dt <= 0.0f) continue;
+        if (axis < 0) {  // the first one that has to move decides for this step
+            axis    = doors[n].axis;
+            opening = s.goal > s.open;
+        }
+        if (doors[n].axis != axis || (s.goal > s.open) != opening) continue;
+        const float limit = kDoorSpeed * dt / doors[n].travel, by = std::clamp(s.goal - s.open, -limit, limit);
+        s.open  += by;
+        s.moving = true;
+        fastest  = std::max(fastest, std::fabs(by) * doors[n].travel / dt);
+    }
+    const float v = opening ? fastest : -fastest;
+    return {axis == 0 ? v : 0.0f, 0.0f, axis == 2 ? v : 0.0f};
+}
+
+void addBuildingDoors(const std::vector<DoorState>& states, bool leaking, const Vec3& velocity, ObstacleGrid& grid) {
+    const float h = cellSize(grid.size());
+    for (std::size_t n = 0; n < states.size(); ++n) {
+        const Door& door = buildingDoors()[n];
+        const Block leaf = buildingDoorLeaf(door, states[n].open);
+        fill(grid, leaf.lo, leaf.hi, states[n].moving);
+        if (!leaking || states[n].open != 0.0f) continue;
+        // One row of gap cells along the top and the sides of the opening; at the sides the leaf is 0.1 m wider than that.
+        const bool alongX = door.axis == 0;
+        Vec3 lo = leaf.lo, hi = leaf.hi;
+        (alongX ? lo.x : lo.z) += 0.1f;
+        (alongX ? hi.x : hi.z) -= 0.1f;
+        const auto gap = [&](const Vec3& from, const Vec3& to) { fill(grid, from, to, true, CellType::Porous); };
+        gap({lo.x, hi.y - h, lo.z}, hi);
+        gap(lo, alongX ? Vec3{lo.x + h, hi.y, hi.z} : Vec3{hi.x, hi.y, lo.z + h});
+        gap(alongX ? Vec3{hi.x - h, lo.y, lo.z} : Vec3{lo.x, lo.y, hi.z - h}, hi);
+    }
+    grid.bodyVelocity[0] = velocity.x / h;  // cells/s
+    grid.bodyVelocity[1] = velocity.y / h;
+    grid.bodyVelocity[2] = velocity.z / h;
 }
 
 } // namespace smoke::scenes

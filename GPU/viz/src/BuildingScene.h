@@ -12,6 +12,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -67,6 +68,8 @@ private:
     void SetView(int place);  ///< index into Places(), wraps around
     void SetWindowView();
     void SetWallsTransparent(bool transparent);
+    void UpdateVisible();
+    bool IsHidden(const Object& object) const;  ///< on a storey that the view from above leaves out
 
     // ── Objects ──
     Object* AddObjectOfKind(Kind kind, const std::string& path, const std::string& name, const glm::vec3& position);
@@ -92,6 +95,7 @@ private:
     void  RebuildRest();
     void  VoxelizeObject(const Object& object, bool moving, smoke::ObstacleGrid& grid) const;
     void  UpdateObstacles();
+    bool  DoorsWaiting() const;  ///< a door is not yet where it should be
     void  SyncSolverParams();
     void  Step();
     void  Reset();
@@ -106,6 +110,7 @@ private:
     void DrawPanel();
     void DrawPlaces();
     void DrawBuildingTab();
+    void DrawDoors();
     void DrawFurnitureTab();
     void DrawSourcesTab();
     void DrawFansTab();
@@ -114,10 +119,13 @@ private:
     glm::vec3 NewPlace();
 
     std::unique_ptr<smoke::SmokeSolver> m_solver;
-    smoke::scenes::BuildingState        m_building;
+    smoke::scenes::BuildingState        m_building;  // windows; its door is only for the measuring programs
+    std::vector<smoke::scenes::DoorState> m_doorStates;
+    bool                                m_doorsLeak = true;
+    float                               m_doorGap   = 1.0f;  // cm, all around a closed door; chosen, not measured
 
-    // Obstacles, from what changes least to what changes most: the building, + the objects at rest, + the fire door and
-    // the dragged object. Only one thing moves at a time, because ObstacleGrid has one velocity: the door waits.
+    // Obstacles, from what changes least to what changes most: the building, + the objects at rest, + the doors and
+    // the dragged object. ObstacleGrid has one velocity, so while an object is dragged the doors wait.
     smoke::ObstacleGrid m_fixed, m_rest;
     bool                m_fixedDirty = true, m_restDirty = true, m_inMotion = false;
     double              m_obstacleMs = 0.0;
@@ -150,8 +158,10 @@ private:
         glm::vec3                         colour{1.0f};
         std::size_t                       item = 0;
     };
-    std::map<smoke::scenes::Part, PartMesh> m_parts;
-    PartMesh                                m_ground, m_door;
+    std::map<std::pair<smoke::scenes::Part, int>, PartMesh> m_parts;  // part, storey (2 = roof)
+    PartMesh                                m_ground;
+    std::vector<std::array<PartMesh, 4>>    m_doors;  // as buildingDoors(): frame, panels, metal, casing
+    int                                     m_topStorey = 2;  // nothing above it is drawn: 0 or 1 in a view from above
     std::shared_ptr<Mesh>                   m_glass[2];  // per storey
     std::shared_ptr<ShaderProgram>          m_meshShader;
     std::shared_ptr<Material>               m_baseMaterial;

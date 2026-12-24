@@ -100,4 +100,28 @@ void addBuildingDoor(const BuildingState& state, float doorVelocity, ObstacleGri
 /// One time step of the sliding door. Returns its velocity in m/s, 0 when it did not move.
 float moveBuildingDoor(BuildingState& state, float dt);
 
+/// Every sliding door of the building, for the picture (D35): each room, the stairs on both storeys and the main door.
+/// Number 0 is the fire door above, the only one that the measuring programs use.
+struct Door {
+    const char* name;
+    int         storey;
+    Block       closed;    ///< the leaf when the door is closed
+    int         axis;      ///< it slides along this axis (0 = x, 2 = z), towards + to open
+    float       travel;    ///< metres
+    bool        fireDoor;  ///< only its colour
+};
+const std::vector<Door>& buildingDoors();
+extern const float kDoorMiddle;  ///< above the floor of its storey, metres; the neutral plane of the gaps
+struct DoorState {
+    float open = 1.0f, goal = 1.0f;  ///< 1 = open, 0 = closed
+    bool  moving = false;            ///< in the last step
+};
+Block buildingDoorLeaf(const Door& door, float open);
+/// One time step of the doors. ObstacleGrid has one velocity, so only doors that slide the same way move together; the
+/// others wait. Returns that velocity in m/s. A door that arrives in this step may move a little less than that.
+Vec3 moveBuildingDoors(std::vector<DoorState>& states, float dt);
+/// Adds the doors. leaking: a closed door has a gap at the top and the sides, one row of gap cells (smoke::gpu::Gap) at the edge
+/// of the opening. Smoke comes through above the middle of the door, most at the top.
+void addBuildingDoors(const std::vector<DoorState>& states, bool leaking, const Vec3& velocity, ObstacleGrid& grid);
+
 } // namespace smoke::scenes

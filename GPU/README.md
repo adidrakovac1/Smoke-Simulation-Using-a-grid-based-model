@@ -293,7 +293,33 @@ Vrijeme cijele slike dok simulacija radi (PC-1, medijan 10 ponavljanja; sve u PE
 **Ovo nije ubrzanje simulacije.** S prema CPU-u se računa samo iz koraka (`smoke_gpu_compare`). FPS CPU i GPU programa se zato ne smije porediti kao
 dokaz ubrzanja: GPU program sada i crta drugačije.
 
-## 10. Otvorena pitanja (odlučuje tim)
+## 10. Vrata, procjepi i pogled odozgo (D35)
+
+- **Vrata:** 13 kliznih vrata (svaka soba, stepenište na oba sprata, glavni ulaz), panel `Smoke`, tab `Zgrada`.
+  `ObstacleGrid` ima jednu brzinu, pa se zajedno kreću samo vrata koja klize u istom smjeru; ostala čekaju. Dok se vuče
+  namještaj, čekaju sva. Mjerni programi i dalje koriste samo stara protivpožarna vrata (`BuildingState::door`).
+- **Procjep:** zatvorena vrata puštaju malo dima (`shaders/gap.glsl`, `smokegpu/Gap.h`). Za zrak i pritisak je krilo čvrsto.
+  Dim i toplota se razmjenjuju između dvije ćelije zraka s obje strane, brzinom `v = sqrt(2 |b1 - b2| H)` (Bernoulli), kroz
+  udio lica ćelije koji je stvarno otvoren (procjep / ćelija). `H` je visina iznad sredine vrata: gore dim izlazi, a ispod
+  sredine ulazi čist zrak, pa odozdo dima nema. Koliko jedna strana izgubi, toliko druga dobije.
+- **Ograničenja:** model je naš, nije iz rada. Sredina vrata kao neutralna ravan i procjep od 1 cm su izabrani, nisu
+  mjereni. Procjep pokreće samo uzgon: ventilator uperen u zatvorena vrata ne gura dim kroz njega.
+- **Pogled odozgo:** dugme `Odozgo` za svaki sprat. Ne crta se ništa iznad tog sprata; simulacija se ne mijenja.
+
+Dim u hodniku prizemlja poslije 900 koraka (zbir gustine, jedno pokretanje, 240x64x192, PC-1):
+
+| Vrata | Dim u hodniku |
+| :--- | ---: |
+| sva otvorena | 58 667 |
+| sva zatvorena, bez procjepa | 28 |
+| sva zatvorena, procjep 0,2 cm | 1 779 |
+| sva zatvorena, procjep 1 cm (zadano) | 2 834 |
+| sva zatvorena, procjep 5 cm | 3 597 |
+
+**Šta nije uspjelo:** procjep kao porozna ćelija. Pritisak je vidi kao potpuno otvorenu i kroz nju tjera puni protok, pa je
+i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brzina ili uzorak u njoj smanje.
+
+## 11. Otvorena pitanja (odlučuje tim)
 
 1. **Tolerancija** pri poređenju s CPU referencom (VERIFICATION.md, odjeljak 3, tačka 5: za GPU se očekuje
    veća tolerancija). Upisuje se poslije prvog mjerenja u G3.
@@ -325,11 +351,11 @@ Put `compute` nikad nije pokrenut: shaderi su samo prevedeni alatom `glslang`, b
 
 1. `smoke_gpu_check` završi s kodom 0 i ispiše oba puta (`compute` i `fragment`).
 2. `smoke_gpu_compare --put compute` i `--put fragment`: relativna L1 razlika reda 1e-5, kao na PC-1, bez NaN.
-3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; vrata i prozori.
+3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; svih 13 vrata, procjep, prozori i pogled odozgo.
 4. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
 5. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
 
-## 11. Struktura foldera
+## 12. Struktura foldera
 
 ```
 GPU/

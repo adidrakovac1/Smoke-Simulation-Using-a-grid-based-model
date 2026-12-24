@@ -125,12 +125,12 @@ void BuildingScene::DrawPlaces() {
 void BuildingScene::DrawBuildingTab() {
     int cell = m_resolution;
     if (ImGui::Combo("Celija", &cell, kCellLabels, 2) && cell != m_resolution) ApplyResolution(cell);
-    bool doorOpen = m_building.doorGoal > 0.5f;
-    if (ImGui::Checkbox("Protivpozarna vrata otvorena", &doorOpen)) m_building.doorGoal = doorOpen ? 1.0f : 0.0f;
+    DrawDoors();
+    ImGui::SeparatorText("Prozori");
     if (ImGui::Checkbox("Prozori u prizemlju otvoreni", &m_building.windowsOpen[0])) m_fixedDirty = true;
     if (ImGui::Checkbox("Prozori na spratu otvoreni", &m_building.windowsOpen[1])) m_fixedDirty = true;
 
-    ImGui::SeparatorText("Prozor");
+    ImGui::SeparatorText("Pogled i mjerenje na prozoru");
     const std::vector<Window>& windows = buildingWindows();
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::BeginCombo("##window", windowLabel(windows[static_cast<std::size_t>(m_window)]).c_str())) {
@@ -149,6 +149,37 @@ void BuildingScene::DrawBuildingTab() {
     if (!m_measureWindow) return;
     ImGui::Text("Gustina  soba %.3f  ->  otvor %.3f  ->  vani %.3f", m_reading.inside, m_reading.opening, m_reading.outside);
     ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_readingPeak.inside, m_readingPeak.opening, m_readingPeak.outside);
+}
+
+// A tick means open. The door slides there while the simulation runs.
+void BuildingScene::DrawDoors() {
+    ImGui::SeparatorText("Vrata (kvacica = otvorena)");
+    const auto all = [&](float goal) {
+        for (DoorState& door : m_doorStates) door.goal = goal;
+    };
+    if (ImGui::Button("Otvori sva")) all(1.0f);
+    ImGui::SameLine();
+    if (ImGui::Button("Zatvori sva")) all(0.0f);
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Propustaju", &m_doorsLeak)) m_restDirty = true;
+    if (m_doorsLeak) {
+        ImGui::SetNextItemWidth(170.0f);
+        ImGui::SliderFloat("Procjep oko zatvorenih (cm)", &m_doorGap, 0.2f, 5.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    }
+    if (!ImGui::BeginTable("doors", 2)) return;
+    for (int storey = 0; storey < 2; ++storey) {
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", kStoreys[storey]);
+        for (std::size_t n = 0; n < m_doorStates.size(); ++n) {
+            if (buildingDoors()[n].storey != storey) continue;
+            DoorState& door = m_doorStates[n];
+            bool       open = door.goal > 0.5f;
+            ImGui::PushID(static_cast<int>(n));
+            if (ImGui::Checkbox(buildingDoors()[n].name, &open)) door.goal = open ? 1.0f : 0.0f;
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndTable();
 }
 
 // Where "Dodaj" puts a new object.

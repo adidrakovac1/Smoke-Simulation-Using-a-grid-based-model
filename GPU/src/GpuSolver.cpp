@@ -21,6 +21,7 @@ namespace {
 
 // Values of the Byte texture `cells` (shaders/cells.glsl): CellType plus this bit.
 constexpr std::uint8_t kMovingBit = 4;
+constexpr std::uint8_t kGapBit    = 8;  // a narrow gap
 // Values of the Byte texture `fillPass` (shaders/uncover_scalars.glsl).
 constexpr std::uint8_t kNeverFilled = 254, kSolidNow = 255;
 constexpr int          kFillPasses  = 4;  // as fillUncoveredCells on the CPU
@@ -141,6 +142,8 @@ struct GpuSolver::Impl {
     std::vector<std::uint8_t> cells;
     float bodyVelocity[3]     = {0.0f, 0.0f, 0.0f};
     bool  moves               = false;
+    Gap   gap;
+    bool  hasGaps             = false;  // some cell has kGapBit
     float porousDrag          = 0.0f;
     float porousDensityFilter = 0.0f;
     float outflowRate         = 0.0f;
@@ -358,6 +361,15 @@ struct GpuSolver::Impl {
         enforceSolidVelocity(1.0f);
     }
 
+    void setGaps(const GridKernel& k) const {
+        k.set("hasGaps", hasGaps);
+        k.set("gapShare", std::clamp(gap.share, 0.0f, 1.0f));
+        k.set("gapNeutralLow", gap.neutralLow);
+        k.set("gapNeutralHigh", gap.neutralHigh);
+        k.set("gapDensityLift", params.buoyancyAlpha);
+        k.set("gapTemperatureLift", params.buoyancyBeta);
+    }
+
     void advectScalars(float dt) {
         if (hasObstacles()) extendIntoSolids(kernels.extendScalars, f->scalars, f->scalars0, false);
         const GridKernel& k = kernels.advectScalars;
@@ -372,6 +384,7 @@ struct GpuSolver::Impl {
         k.set("fadeFloor", params.fadeFloor);
         k.set("filterFactor", fadeFactor(dt, porousDensityFilter));
         k.set("outflowFactor", fadeFactor(dt, outflowRate));
+        setGaps(k);
         runInto(k, f->scalars, f->scalars0);
         if (!colour) return;
         if (hasObstacles()) extendIntoSolids(kernels.extendColour, colour->tint, colour->tint0, false);
@@ -386,6 +399,8 @@ struct GpuSolver::Impl {
         c.set("fadeFloor", params.fadeFloor);
         c.set("filterFactor", fadeFactor(dt, porousDensityFilter));
         c.set("outflowFactor", fadeFactor(dt, outflowRate));
+        setGaps(c);
+        c.setInput("scalars", 3, f->scalars0);  // runInto has swapped them: the values before this step
         runInto(c, colour->tint, colour->tint0);
     }
 
@@ -553,6 +568,7 @@ SourceColours&          GpuSolver::sourceColours() { return impl_->sourceColours
 const SourceColours&    GpuSolver::sourceColours() const { return impl_->sourceColours; }
 
 SourceShape&            GpuSolver::sourceShape() { return impl_->sourceShape; }
+Gap&                    GpuSolver::gap() { return impl_->gap; }
 
 PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const PressureSettings& settings) {
     Impl& s = *impl_;
@@ -595,7 +611,7 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     if (!(grid.size() == s.grid)) return false;
 
     std::vector<std::uint8_t> next(static_cast<std::size_t>(s.f->cells.cells()), 0);  // the ghost layer stays Fluid
-    bool any = false, moves = false;
+    bool any = false, moves = false, gaps = false;
     for (int k = 1; k <= s.grid.nz; ++k)
         for (int j = 1; j <= s.grid.ny; ++j)
             for (int i = 1; i <= s.grid.nx; ++i) {
@@ -605,6 +621,9 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
                 if (cell == kSolid && grid.isMoving(i, j, k)) {
                     cell |= kMovingBit;
                     moves = true;
+                } else if (grid.at(i, j, k) == CellType::Porous && grid.isMoving(i, j, k)) {
+                    gaps = true;
+                    cell = kSolid | kGapBit;  // see Gap in GpuSolver.h
                 }
                 next[s.cellIndex(i, j, k)] = cell;
             }
@@ -619,6 +638,7 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
     if (s.hasObstacles() && (s.moves || moves)) s.fillUncovered(s.cells, next, s.bodyVelocity);
     s.cells = std::move(next);
     s.moves = moves;
+    s.hasGaps = gaps;
     std::copy_n(grid.bodyVelocity, 3, s.bodyVelocity);
     s.porousDrag          = grid.porousDrag;
     s.porousDensityFilter = grid.porousDensityFilter;
@@ -636,6 +656,7 @@ void GpuSolver::clearObstacles() {
     s.cells.clear();
     s.multigridDirty = true;
     s.moves = false;
+    s.hasGaps = false;
     s.porousDrag = s.porousDensityFilter = s.outflowRate = 0.0f;
     s.f->cells.uploadBytes(std::vector<std::uint8_t>(static_cast<std::size_t>(s.f->cells.cells()), 0));
 }

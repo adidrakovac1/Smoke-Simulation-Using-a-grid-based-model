@@ -42,6 +42,7 @@ uniform bool  u_UseSceneDepth;
 uniform sampler3D u_Light;     // share of the light that reaches every cell
 uniform bool  u_UseLight;
 uniform bool  u_HalfSize;
+uniform float u_ClipTop;       // smoke above this height is not drawn
 
 const int MAX_STEPS = 512;
 const int MAX_LIGHT_STEPS = 32;
@@ -66,7 +67,9 @@ bool intersectBox(vec3 ro, vec3 rd, out float t0, out float t1)
 {
     vec3 inv = 1.0 / rd;
     vec3 a = (u_BoxMin - ro) * inv;
-    vec3 b = (u_BoxMin + u_BoxSize - ro) * inv;
+    vec3 top = u_BoxMin + u_BoxSize;
+    top.y = min(top.y, u_ClipTop);
+    vec3 b = (top - ro) * inv;
     vec3 tMin = min(a, b);
     vec3 tMax = max(a, b);
     t0 = max(max(tMin.x, tMin.y), tMin.z);

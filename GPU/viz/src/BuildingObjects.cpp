@@ -120,8 +120,10 @@ void BuildingScene::SyncRenderItem(Object& object) {
     if (object.item < 0) return;
     RenderItem& item = GetObject(static_cast<std::size_t>(object.item));
     item.transform   = object.MakeTransform();
-    item.flags.visible = !(object.Kind() == Kind::Furniture && object.mode == 2);  // porous: drawn after the smoke
+    item.flags.visible = !IsHidden(object) && !(object.Kind() == Kind::Furniture && object.mode == 2);  // porous: drawn after the smoke
 }
+
+bool BuildingScene::IsHidden(const Object& object) const { return storeyOf(object.position) > m_topStorey; }
 
 int BuildingScene::CountKind(Kind kind) const {
     return static_cast<int>(std::count_if(m_objects.begin(), m_objects.end(), [kind](const auto& o) { return o->Kind() == kind; }));
@@ -282,6 +284,10 @@ void BuildingScene::RebuildRest() {
     m_fixedDirty = m_restDirty = false;
 }
 
+bool BuildingScene::DoorsWaiting() const {
+    return std::any_of(m_doorStates.begin(), m_doorStates.end(), [](const DoorState& d) { return d.open != d.goal; });
+}
+
 // The obstacles of the next step. D23: a dragged object goes towards the mouse at a limited speed, and its velocity is
 // its real displacement divided by dt, so it pushes the smoke instead of jumping over it.
 void BuildingScene::UpdateObstacles() {
@@ -306,18 +312,23 @@ void BuildingScene::UpdateObstacles() {
     if (m_restDirty || m_fixedDirty) RebuildRest();
 
     smoke::ObstacleGrid grid = m_rest;
-    const float doorVelocity = m_moving < 0 ? moveBuildingDoor(m_building, dt) : 0.0f;
-    addBuildingDoor(m_building, doorVelocity, grid);
+    Vec3 doorVelocity;
+    if (m_moving < 0) doorVelocity = moveBuildingDoors(m_doorStates, dt);
+    else for (DoorState& door : m_doorStates) door.moving = false;
+    addBuildingDoors(m_doorStates, m_doorsLeak, doorVelocity, grid);
     if (m_moving >= 0) {
         for (int axis = 0; axis < 3; ++axis) grid.bodyVelocity[axis] = delta[axis] / (dt * CellSize());
         VoxelizeObject(*m_objects[static_cast<std::size_t>(m_moving)], delta != glm::vec3(0.0f), grid);
     }
     m_solver->setObstacles(grid);
-    m_inMotion = doorVelocity != 0.0f || delta != glm::vec3(0.0f);
+    m_inMotion = doorVelocity.x != 0.0f || doorVelocity.z != 0.0f || delta != glm::vec3(0.0f);
 
-    BuildingState closed;
-    closed.door = 0.0f;
-    GetObject(m_door.item).transform.SetTranslation({buildingDoor(m_building).lo.x - buildingDoor(closed).lo.x, 0.0f, 0.0f});
+    for (std::size_t n = 0; n < m_doors.size(); ++n) {
+        const Door& door = buildingDoors()[n];
+        glm::vec3   by{0.0f};
+        by[door.axis] = door.travel * m_doorStates[n].open;
+        for (std::size_t p = 0; p < 3; ++p) GetObject(m_doors[n][p].item).transform.SetTranslation(by);  // not the casing
+    }
     m_obstacleMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
@@ -348,6 +359,7 @@ void BuildingScene::Pointer(const glm::vec2& mouse, bool down, bool blocked) {
         float bestDistance = 1e30f;
         m_selected = -1;
         for (int n = 0; n < static_cast<int>(m_objects.size()); ++n) {
+            if (IsHidden(*m_objects[static_cast<std::size_t>(n)])) continue;
             glm::vec3 lo, hi;
             m_objects[static_cast<std::size_t>(n)]->WorldBounds(lo, hi);
             const float t = smokeviz::RayBoxDistance(r, lo, hi);

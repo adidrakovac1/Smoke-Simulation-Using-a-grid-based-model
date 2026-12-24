@@ -21,8 +21,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 
 using namespace smoke::scenes;
 
@@ -65,6 +68,53 @@ std::shared_ptr<Mesh> BuildFanCone(const smokeviz::FanSettings& fan) {
     positions.push_back({fan.reach, 0.0f, 0.0f});
     return smokeviz::BuildFlatMesh(positions, indices, true, "FanReach");
 }
+
+// How a door looks: one leaf, or two when it is wide. a = along the wall, y = up, c = across the wall.
+struct DoorLook {
+    Soup frame, panels, metal, casing;  // the first three slide, the casing stays in the opening
+
+    void Build(const Door& door) {
+        const Vec3 &lo = door.closed.lo, &hi = door.closed.hi;
+        const bool  x  = door.axis == 0;
+        const float a0 = x ? lo.x : lo.z, a1 = x ? hi.x : hi.z, c0 = x ? lo.z : lo.x, c1 = x ? hi.z : hi.x;
+        const auto  box = [&](Soup& soup, float a, float b, float y0, float y1, float c, float d) {
+            if (x) soup.Add({a, lo.y + y0, c}, {b, lo.y + y1, d});
+            else soup.Add({c, lo.y + y0, a}, {d, lo.y + y1, b});
+        };
+        const float height = hi.y - lo.y - 0.02f, middle = 0.5f * (c0 + c1);
+        const int   leaves = a1 - a0 > 2.5f ? 2 : 1;
+        for (int n = 0; n < leaves; ++n) {
+            const float w = (a1 - a0) / static_cast<float>(leaves);
+            const float a = a0 + w * static_cast<float>(n) + 0.01f, b = a + w - 0.02f;
+            box(panels, a + 0.05f, b - 0.05f, 0.05f, height - 0.05f, middle - 0.03f, middle + 0.03f);
+            const float front = middle - 0.06f, back = middle + 0.06f, stile = 0.14f;
+            box(frame, a, a + stile, 0.02f, height, front, back);
+            box(frame, b - stile, b, 0.02f, height, front, back);
+            for (const auto& [from, to] : {std::pair{0.02f, 0.25f}, {1.00f, 1.14f}, {2.08f, 2.20f}, {height - 0.12f, height}})
+                box(frame, a + stile, b - stile, from, to, front, back);
+            // The handle on both faces, at the free edge: where the leaves meet, or where a single leaf closes.
+            const bool  left = leaves == 1 || n == 1;
+            const float edge = left ? a + 0.07f : b - 0.07f, grip = left ? edge + 0.16f : edge - 0.16f;
+            for (const float side : {-1.0f, 1.0f}) {
+                const float face = middle + side * 0.06f;
+                box(metal, edge - 0.03f, edge + 0.03f, 0.95f, 1.20f, std::min(face, face + side * 0.015f), std::max(face, face + side * 0.015f));
+                box(metal, std::min(edge, grip), std::max(edge, grip), 1.08f, 1.11f, std::min(face + side * 0.04f, face + side * 0.07f),
+                    std::max(face + side * 0.04f, face + side * 0.07f));
+                box(metal, edge - 0.015f, edge + 0.015f, 1.08f, 1.11f, std::min(face, face + side * 0.07f), std::max(face, face + side * 0.07f));
+            }
+        }
+        // Casing around the opening, on the side of the room; the leaf slides on the other side of the wall.
+        const bool  up   = middle > 0.0f || !x;  // the main door: the inside is towards +x
+        const float wall = up ? c1 : c0, inner = wall + (up ? 0.2f : -0.2f), out = inner + (up ? 0.03f : -0.03f);
+        const float o0 = a0 + 0.1f, o1 = a1 - 0.1f, y1 = hi.y - lo.y;
+        const auto trim = [&](float a, float b, float y0, float y, float c, float d) { box(casing, a, b, y0, y, std::min(c, d), std::max(c, d)); };
+        trim(o0 - 0.10f, o0, 0.0f, y1, inner, out);
+        trim(o1, o1 + 0.10f, 0.0f, y1, inner, out);
+        trim(o0, o0 + 0.02f, 0.0f, y1, wall, out);
+        trim(o1 - 0.02f, o1, 0.0f, y1, wall, out);
+        trim(o0, o1, y1 - 0.04f, y1, wall, out);
+    }
+};
 
 bool isWall(Part part) { return part == Part::OuterWall || part == Part::InnerWall || part == Part::Roof || part == Part::Slab; }
 
@@ -123,6 +173,7 @@ bool BuildingScene::Setup() {
 //   SMOKE_BUILDING_VIEW=<key in Places()>, e.g. office   SMOKE_BUILDING_SOLID=1  opaque walls
 //   SMOKE_BUILDING_DOOR=N   at frame N the fire door closes    SMOKE_BUILDING_LOG=1  smoke per zone every 100 frames
 //   SMOKE_BUILDING_FANS=0   every fan off                      SMOKE_BUILDING_SELECT=n  object n is selected
+//   SMOKE_BUILDING_CLOSED=1  every door closed from the start  SMOKE_BUILDING_LEAK=cm   gap around closed doors, 0 = tight
 //   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan
 //   SMOKE_BUILDING_MEASURE=1  window densities are measured    SMOKE_BUILDING_PANEL=tab the panel is open, e.g. Izvori
 //   SMOKE_BUILDING_DRAG=frame,object,pixels   from that frame object n is dragged to the right, through the same code
@@ -150,6 +201,12 @@ void BuildingScene::ReadDemoSettings() {
     m_measureWindow = std::getenv("SMOKE_BUILDING_MEASURE") != nullptr;
     if (const char* tab = std::getenv("SMOKE_BUILDING_PANEL")) m_forcedTab = tab;
     if (std::getenv("SMOKE_BUILDING_EDIT")) CheckEditing();
+    if (std::getenv("SMOKE_BUILDING_CLOSED"))
+        for (DoorState& door : m_doorStates) door.open = door.goal = 0.0f;
+    if (const char* leak = std::getenv("SMOKE_BUILDING_LEAK")) {
+        m_doorGap   = static_cast<float>(std::atof(leak));
+        m_doorsLeak = m_doorGap > 0.0f;
+    }
     if (const char* n = std::getenv("SMOKE_BUILDING_DOOR")) m_demoDoor = std::max(1, std::atoi(n));
     m_logZones = std::getenv("SMOKE_BUILDING_LOG") != nullptr;
 }
@@ -191,24 +248,37 @@ void BuildingScene::LoadMeshes() {
         {Part::Stairs, {0.62f, 0.62f, 0.66f}},    {Part::OuterWall, {0.84f, 0.76f, 0.64f}},
         {Part::InnerWall, {0.66f, 0.74f, 0.70f}}, {Part::Roof, {0.60f, 0.28f, 0.22f}},
         {Part::Rail, {0.25f, 0.25f, 0.28f}}};
-    std::map<Part, Soup> soups;
+    // Per storey (2 = the roof), so that a view from above can leave out what is higher. The slab belongs to the upper floor.
+    std::map<std::pair<Part, int>, Soup> soups;
     for (const Block& b : buildingBlocks())
-        if (!isFurniture(b.part)) soups[b.part].Add(b.lo, b.hi);  // furniture: PlaceDefaultLayout
-    for (const auto& [part, soup] : soups) {
-        PartMesh& target = m_parts[part];
+        if (!isFurniture(b.part))  // furniture: PlaceDefaultLayout
+            soups[{b.part, b.part == Part::Roof ? 2 : b.lo.y > kStorey - 0.3f ? 1 : 0}].Add(b.lo, b.hi);
+    for (const auto& [key, soup] : soups) {
+        PartMesh& target = m_parts[key];
         target.mesh      = soup.Build("BuildingPart");
-        add(target, target.mesh.get(), "mat_building_part", colours.at(part));
+        add(target, target.mesh.get(), "mat_building_part", colours.at(key.first));
     }
-    Soup ground, door, glass[2];
+    Soup ground, glass[2];
     ground.Add({-45.0f, -0.35f, -45.0f}, {45.0f, -0.15f, 45.0f});
     m_ground.mesh = ground.Build("BuildingGround");
     add(m_ground, m_ground.mesh.get(), "mat_building_ground", {0.30f, 0.52f, 0.22f});
-    BuildingState closed;
-    closed.door       = 0.0f;
-    const Block leaf  = buildingDoor(closed);
-    door.Add(leaf.lo, leaf.hi);
-    m_door.mesh = door.Build("BuildingDoor");
-    add(m_door, m_door.mesh.get(), "mat_building_door", {0.75f, 0.16f, 0.12f});
+    m_doorStates.resize(buildingDoors().size());
+    m_doors.resize(buildingDoors().size());
+    for (std::size_t n = 0; n < m_doors.size(); ++n) {
+        const Door& door = buildingDoors()[n];
+        DoorLook    look;
+        look.Build(door);
+        const std::tuple<Soup*, glm::vec3> pieces[] = {
+            {&look.frame, door.fireDoor ? glm::vec3(0.72f, 0.14f, 0.10f) : glm::vec3(0.42f, 0.26f, 0.13f)},
+            {&look.panels, door.fireDoor ? glm::vec3(0.86f, 0.32f, 0.26f) : glm::vec3(0.62f, 0.42f, 0.24f)},
+            {&look.metal, {0.80f, 0.80f, 0.82f}},
+            {&look.casing, {0.94f, 0.93f, 0.89f}}};
+        for (std::size_t p = 0; p < std::size(pieces); ++p) {
+            PartMesh& piece = m_doors[n][p];
+            piece.mesh = std::get<0>(pieces[p])->Build("BuildingDoor");
+            add(piece, piece.mesh.get(), "mat_building_door", std::get<1>(pieces[p]));
+        }
+    }
 
     for (const Window& w : buildingWindows()) {
         Vec3 lo = w.lo, hi = w.hi;  // a thin pane in the middle of the wall
@@ -295,11 +365,21 @@ void BuildingScene::PlaceDefaultLayout() {
     m_selected = -1;
 }
 
+// What is drawn: nothing above the storey of a view from above, and no opaque walls when they are transparent.
+void BuildingScene::UpdateVisible() {
+    for (auto& [key, mesh] : m_parts)
+        GetObject(mesh.item).flags.visible = key.second <= m_topStorey && !(m_wallsTransparent && isWall(key.first));
+    for (std::size_t n = 0; n < m_doors.size(); ++n)
+        for (const PartMesh& piece : m_doors[n]) GetObject(piece.item).flags.visible = buildingDoors()[n].storey <= m_topStorey;
+    for (auto& object : m_objects) SyncRenderItem(*object);
+}
+
 // Every room of both storeys, from the corner beside its door (D33). The first place is the whole building from outside.
 const std::vector<BuildingScene::Place>& BuildingScene::Places() {
     constexpr float eye = 1.7f, up = kStorey + eye;
     static const std::vector<Place> places = {
         {"Izvana", "outside", -1, {-11.0f, 14.0f, -24.0f}, 66.0f, -28.0f},
+        {"Odozgo", "top0", 0, {0.0f, 27.0f, -0.6f}, 90.0f, -88.5f},
         {"Hodnik", "corridor", 0, {-10.4f, 1.6f, 0.0f}, 0.0f, -4.0f},
         {"Kuhinja", "fire", 0, {-4.2f, eye, -2.0f}, 218.0f, -10.0f},
         {"Dnevna", "living", 0, {3.1f, eye, -1.9f}, 228.0f, -12.0f},
@@ -307,6 +387,7 @@ const std::vector<BuildingScene::Place>& BuildingScene::Places() {
         {"Veseraj", "laundry", 0, {-4.1f, eye, 1.9f}, 137.0f, -12.0f},
         {"Radionica", "workshop", 0, {4.1f, eye, 1.9f}, 43.0f, -12.0f},
         {"Stepeniste", "stairs-down", 0, {-3.0f, eye, 1.9f}, 48.0f, 4.0f},
+        {"Odozgo", "top1", 1, {0.0f, 30.0f, -0.7f}, 90.0f, -88.5f},
         {"Hodnik", "corridor-up", 1, {-10.4f, kStorey + 1.6f, 0.0f}, 0.0f, -4.0f},
         {"Spavaca 1", "bedroom1", 1, {-4.1f, up, -1.9f}, 223.0f, -14.0f},
         {"Spavaca 2", "bedroom2", 1, {-3.1f, up, -1.9f}, 312.0f, -14.0f},
@@ -325,19 +406,20 @@ void BuildingScene::SetView(int place) {
     Camera camera(CameraMode::FreeFly);
     camera.SetPosition(p.eye);
     camera.SetOrientation(p.yaw, p.pitch);
-    camera.SetFOV(p.storey < 0 ? 50.0f : 75.0f);
+    const bool above = p.storey >= 0 && p.eye.y > 2.0f * kStorey;
+    camera.SetFOV(p.storey < 0 || above ? 50.0f : 75.0f);
     camera.SetClipPlanes(0.05f, 200.0f);
     SetCamera(camera);
     m_cameraFreeFlySpeed = 4.0f;
     m_cameraAnchor       = camera.GetPosition();
+    m_topStorey          = above ? p.storey : 2;
     SetWallsTransparent(p.storey < 0);
     if (p.storey >= 0) m_newStorey = p.storey;
 }
 
 void BuildingScene::SetWallsTransparent(bool transparent) {
     m_wallsTransparent = transparent;
-    for (auto& [part, mesh] : m_parts)
-        if (isWall(part)) GetObject(mesh.item).flags.visible = !transparent;
+    UpdateVisible();
 }
 
 // Beside the chosen window, outside, so that the plume is seen from the side (D25).
@@ -382,8 +464,9 @@ void BuildingScene::Reset() {
 
 void BuildingScene::Step() {
     // m_inMotion: one more update after everything has stopped takes the velocity away.
-    if (m_fixedDirty || m_restDirty || m_inMotion || m_moving >= 0 || m_building.door != m_building.doorGoal) UpdateObstacles();
+    if (m_fixedDirty || m_restDirty || m_inMotion || m_moving >= 0 || DoorsWaiting()) UpdateObstacles();
     SyncSolverParams();
+    smoke::gpuSceneSettings().gap = {0.01f * m_doorGap / CellSize(), kDoorMiddle / CellSize(), (kStorey + kDoorMiddle) / CellSize()};
     m_solver->step();
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);
@@ -401,7 +484,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     if (m_demoDrag > 0) DemoDrag();
     else HandleMouse(input);
     if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
-    if (m_demoDoor > 0 && m_frame == m_demoDoor) m_building.doorGoal = 0.0f;
+    if (m_demoDoor > 0 && m_frame == m_demoDoor) m_doorStates[0].goal = 0.0f;
     if (m_state.enabled && !m_state.paused) Step();
     if (m_logZones && m_frame % 100 == 0) LogZones();
 
@@ -462,7 +545,7 @@ void BuildingScene::LogZones() const {
                 zone += v.origin[i + v.strideJ * j + v.strideK * k];
             }
     spdlog::info("[BuildingScene] frame {}: burning room {:.0f}, corridor {:.0f}, rest of the ground floor {:.0f}, upper floor {:.0f}, outside {:.0f}; "
-                 "door {:.2f}, obstacles {:.1f} ms", m_frame, fire, corridor, ground, upper, outside, m_building.door, m_obstacleMs);
+                 "door {:.2f}, obstacles {:.1f} ms", m_frame, fire, corridor, ground, upper, outside, m_doorStates[0].open, m_obstacleMs);
     if (m_measureWindow)
         spdlog::info("[BuildingScene] window {}: room {:.4f}, opening {:.4f}, outside {:.4f}", m_window, m_reading.inside, m_reading.opening, m_reading.outside);
 }
@@ -470,6 +553,8 @@ void BuildingScene::LogZones() const {
 void BuildingScene::OnPostRender() {
     if (m_state.enabled) {
         m_densityTexture.Upload(m_solver->density());
+        smoke::SmokeDrawing& drawing = smoke::gpuSceneSettings().drawing;
+        drawing.clipTop = m_topStorey == 0 ? kStorey - 0.1f : 1.0e9f;  // from above: not the smoke of the upper floor
         m_volumePass.Draw(GetCamera(), m_densityTexture, vec(kBuildingBoxMin), vec(kBuildingBoxSize), m_view,
                           -m_lightDirection, m_lightColor);
     }
@@ -479,7 +564,7 @@ void BuildingScene::OnPostRender() {
 
 // Glass, and the walls when they are transparent: after the smoke, so it stays visible through them.
 void BuildingScene::DrawOverlays() {
-    if (m_selected >= 0) {
+    if (m_selected >= 0 && !IsHidden(*m_objects[static_cast<std::size_t>(m_selected)])) {
         const Object& o = *m_objects[static_cast<std::size_t>(m_selected)];
         if (o.Kind() == Kind::Source) {
             if (m_showSourceMarker)
@@ -511,12 +596,13 @@ void BuildingScene::DrawOverlays() {
         mesh->DrawAll();
     };
     if (m_wallsTransparent)
-        for (const auto& [part, mesh] : m_parts)
-            if (isWall(part)) draw(mesh.mesh.get(), mesh.colour, part == Part::InnerWall ? 0.16f : 0.09f);
+        for (const auto& [key, mesh] : m_parts)
+            if (isWall(key.first) && key.second <= m_topStorey) draw(mesh.mesh.get(), mesh.colour, key.first == Part::InnerWall ? 0.16f : 0.09f);
     for (std::size_t s = 0; s < 2; ++s)
-        if (!m_building.windowsOpen[s]) draw(m_glass[s].get(), {0.55f, 0.80f, 1.0f}, 0.25f);
+        if (!m_building.windowsOpen[s] && static_cast<int>(s) <= m_topStorey) draw(m_glass[s].get(), {0.55f, 0.80f, 1.0f}, 0.25f);
     for (int n = 0; n < static_cast<int>(m_objects.size()); ++n) {
         Object& o = *m_objects[static_cast<std::size_t>(n)];
+        if (IsHidden(o)) continue;
         if (o.Kind() == Kind::Furniture && o.mode == 2) {  // porous: the smoke stays visible through it
             m_overlayShader->SetUniform("u_Model", o.Model());
             draw(o.RenderMesh(), {0.75f, 0.55f, 0.25f}, 0.45f);

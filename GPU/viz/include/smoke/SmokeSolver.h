@@ -10,6 +10,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/SolverConfig.h"
 #include "smoke/StepTimings.h"
+#include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
 #include "smokegpu/SourceColours.h"
 
@@ -38,6 +39,7 @@ private:
 /// How the smoke is drawn (D34). Neither changes the simulation; off = as in the CPU version.
 struct SmokeDrawing {
     bool halfSize   = true;  ///< the smoke at half the width and height, the scene stays sharp
+    float clipTop   = 1.0e9f;  ///< smoke above this height is not drawn (views from above)
     int  lightCells = 1;     ///< light once per cell (1), per 2 x 2 x 2 cells (2), or for every sample of a ray (0)
 };
 
@@ -48,6 +50,7 @@ struct GpuSceneSettings {
     gpu::SourceColours    colours;
     SmokeDrawing          drawing;
     bool                  frozen = false;  ///< step() does nothing: for measuring the drawing on the same smoke
+    gpu::Gap              gap;
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

@@ -9,6 +9,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/StepTimings.h"
 #include "smokegpu/GpuPath.h"
+#include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
 #include "smokegpu/SourceColours.h"
 
@@ -70,6 +71,7 @@ public:
     SourceColours&       sourceColours();
     const SourceColours& sourceColours() const;
     SourceShape& sourceShape();
+    Gap& gap();  ///< used only where setObstacles found gap cells
     /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
     /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
     PressureMeasurement measurePressure(const SmokeParams& params, const PressureSettings& settings);
