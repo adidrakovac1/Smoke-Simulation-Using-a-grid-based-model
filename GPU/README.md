@@ -439,6 +439,12 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 10. **Količina dima se ne čuva (opcija, nije odlučeno; GPU-014).** S ugašenim izvorima i jakim ventilatorom dima je poslije 20 s 8,7 % više. Uzrok nije pritisak, nego vjerovatno advekcija, koja uzima vrijednosti iz prethodnog položaja i ne
    garantuje isti zbir; CPU ima istu formulu. Mogućnosti: navesti kao ograničenje (prijedlog), ili poslije koraka pomnožiti gustinu tako da zbir ostane isti (samo GPU, mijenja rezultat i traži zbir cijelog polja u svakom koraku).
 
+11. **Složenija scena (opcije, nije odlučeno).** Tema je dim, pa prednost imaju opcije koje pokazuju kretanje dima. Sve su samo u `GPU/`:
+   - **Ventilacioni kanal (prijedlog):** kanal pod plafonom spaja sobe, s ventilatorom i otvorima, pa dim stigne u udaljenu sobu i kad su joj vrata zatvorena. Isti broj ćelija; kanal mora biti širok bar oko 0,5 m.
+   - **Lift:** kabina je pomična prepreka koja gura dim između spratova. Traži otvor kroz spratove, a `ObstacleGrid` ima jednu brzinu, pa se kabina i vrata ne mogu kretati istovremeno u različitim smjerovima.
+   - **Peć s dimnjakom:** tačka 6.
+   - **Širenje vatre i prozor koji pukne od toplote:** namještaj postane novi izvor kad se zagrije. Manje vezano za temu, a granice bi bile naš izbor, ne fizika.
+
 ### Šta treba provjeriti na Windowsu (PC-2)
 
 Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Ostaje: miš, svih 13 vrata, pogled odozgo, promjena veličine prozora, finija mreža i unos mjerenja.
