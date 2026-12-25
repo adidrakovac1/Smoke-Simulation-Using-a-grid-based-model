@@ -66,7 +66,9 @@ void BuildingScene::DrawPanel() {
 
     if (ImGui::BeginTabBar("building-tabs")) {
         const auto tab = [&](const char* name, auto&& draw) {
-            if (!ImGui::BeginTabItem(name, nullptr, m_forcedTab == name ? ImGuiTabItemFlags_SetSelected : 0)) return;
+            // Only at the start: after that the user can choose another tab.
+            const bool force = m_frame < 5 && m_forcedTab == name;
+            if (!ImGui::BeginTabItem(name, nullptr, force ? ImGuiTabItemFlags_SetSelected : 0)) return;
             draw();
             ImGui::EndTabItem();
         };
