@@ -415,7 +415,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 2. **Na kojim računarima se mjeri.** Put `compute` traži računar s OpenGL 4.3, a Mac (PC-1) ga
    nema. S se računa prema CPU-u na istom računaru. Otisak GPU-a dodati u
    PERF_LOG.md, odjeljak 1.
-3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32). Popraviti i CPU ili navesti kao ograničenje? Prijedlog: ograničenje, jer se CPU dio ne mijenja do bodovanja (D28). **D30 i D32 mijenjaju rezultat; Adi ih je potvrdio 2026-12-25**, čeka se Erminova riječ u PR-u #22. CPU i dalje gubi dim uz zidove, pa se u scenama s
+3. **Red-black SOR i zidovi** (odjeljak 7): popravljen je samo GPU (D32). Popraviti i CPU ili navesti kao ograničenje? Prijedlog: ograničenje, jer se CPU dio ne mijenja do bodovanja (D28). **D30 i D32 mijenjaju rezultat; potvrdili su ih Adi 2026-12-25 i Ermin 2026-12-26**. CPU i dalje gubi dim uz zidove, pa se u scenama s
    preprekama poredi po CPU pravilu.
 4. **Rjeđi korak simulacije.** Zgrada od 2026-12-24 ide stvarnom brzinom, sa 30 koraka u sekundi (D39, odjeljak "Vrijeme"). Između
    koraka bi se mogla prelivati gustina. Protiv: još jedna tekstura, a slike s korakom i bez njega
