@@ -102,7 +102,7 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 
 **Za S se CPU i GPU mjere odvojeno** (`--samo gpu`, pa `--samo cpu`): kad se smjenjuju, na M4 usporavaju jedno drugo (GPU-007).
 
-**PC-2** (Ryzen 5 5500, 6 niti; RTX 4060 Ti, put `compute`; izmjerio Ermin, medijan 10 krugova, samo korak; brojevi su iz pregleda PR-a #22 i još nisu u `PERF_LOG.md` ni u `perf/results.csv`):
+**PC-2** (Ryzen 5 5500, 6 niti; RTX 4060 Ti, put `compute`; izmjerio Ermin, medijan 10 krugova, samo korak; kod `e4c497e`, brojevi su iz pregleda PR-a #22; noviji za zgradu su ispod tabele, GPU-015):
 
 | Mreža | S, Jacobi | S, SOR | S, prepreke i ventilator |
 | :--- | ---: | ---: | ---: |
@@ -112,7 +112,7 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
 | 192³ | 8,6 | 14,4 | 11,9 |
 | zgrada | – | – | **14,6** (70,2 / 4,81 ms) |
 
-Dok se vrata zgrade kreću, `setObstacles` tamo traje oko 11 do 14 ms na GPU-u i 24 do 32 ms na CPU-u, a kopija gustine oko 10 ms: oboje duže od samog koraka.
+Poslije D38 i D40 (GPU-015, kod `13d89dc`): korak zgrade je 4,37 ms i S = **15,5**; `setObstacles` je 13,93 → 4,87 ms, pa je S koraka s preprekama 5,1 → **10,1** (CPU i dalje radi na cijeloj mreži). Kopija gustine traje oko 10 ms, duže od samog koraka.
 Najsporija faza su tamo sile (1,49 ms), pa divergencija + gradijent (1,26) i pritisak (1,21).
 
 **Vrijeme po fazama prije D36** (`--faze cekanje`, 10 krugova; PERF_LOG.md, GPU-006). Poslije D36 je pritisak 5,33 ms, ostalo je približno isto (GPU-007):
@@ -158,7 +158,7 @@ Metal i CUDA se ne koriste ([`metal/README.md`](metal/README.md)).
 | **G0** | `smoke_gpu_check`: OpenGL kontekst bez prozora, probni shader na svakom dostupnom putu, poređenje s CPU-om | kod 0 na Macu i na Windowsu | urađeno, oba puta (Windows: Ermin, 2026-12-24) |
 | **G1** | kostur `GpuSolver`: polja kao 3D teksture (D29), `reset`, `resize`, `density()` | gustina je nula poslije `reset` | urađeno; provjera je dio `smoke_gpu_check` |
 | **G2** | sve faze kao `GridKernel` formule, redoslijedom iz MATH.md, odjeljak 2, s preprekama; vrijeme svake faze preko `GL_TIME_ELAPSED` u `StepTimings` | rezultat blizu CPU reference (G3) | urađeno (provjerena oba puta) |
-| **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi i provjerava toleranciju; mjerenja s PC-2 još nisu upisana |
+| **G3** | `smoke_gpu_compare`: isti scenarij na CPU-u i GPU-u, razlika i ubrzanje S po pravilima iz OPTIMIZATION.md | tolerancija dogovorena i izmjerena, unosi u PERF_LOG.md i `perf/results.csv` | program radi i provjerava toleranciju; mjerenja s PC-2 su upisana za zgradu (GPU-015) |
 | **G4** | vizualizacija GPU verzije kao zaseban program (`GPU/viz`) sa scenama iz `Integration/` | kuća s GPU dimom radi, CPU vizualizacija nepromijenjena | urađeno na Macu; na Windowsu se sve tri scene crtaju, a miš i vrata nisu provjereni |
 | **G5** | složenija GPU verzija, da se pokaže brzina GPU-a (odjeljak 5) | svaka izmjena posebno izmjerena | multigrid urađen (D30, odjeljak 6), zgrada na dva sprata (D31, odjeljak 7) |
 
@@ -425,7 +425,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
    napolje, zatvorena ga vraća u sobu. Kanal mora biti širok bar oko 0,5 m (ćelija je 0,1 m), a prostor simulacije viši za oko 1,6 m, jer sada
    završava na krovu: 25% više ćelija. Za: jasno pokazuje uzgon i prepreke. Protiv: sporiji korak; zgradu bez dimnjaka treba zadržati za mjerenja.
 7. **Šta još uraditi**, predloženim redom:
-   1. Windows: S je izmjeren (odjeljak 2); upisati ga u PERF_LOG.md i `perf/results.csv`, i završiti provjeru ispod.
+   1. Windows: S zgrade je izmjeren i upisan (GPU-015); ostaje završiti provjeru ispod.
    2. Skaliranje: na PC-1 urađeno (GPU-005); ponoviti na PC-2.
    3. Vrijeme po fazama: na PC-1 (`fragment`) urađeno (GPU-006), pritisak je bio najsporiji i ubrzan je (D36, GPU-007). Ponoviti na PC-2 (`compute`), pa odlučiti o daljem ubrzanju (tačka 5).
    4. ~~Zadati toleranciju, pa da `smoke_gpu_compare` sam javi grešku~~ urađeno (tačka 1).
@@ -454,7 +454,7 @@ Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Ostaje: miš, 
 3. `smoke_gpu_viz`: tipke `1`, `2`, `3`; dugme `Smoke`; dodaj, povuci i obriši izvor, ventilator i namještaj; boje; svih 13 vrata, procjep, prozori i pogled odozgo.
 4. Oba puta na istoj kartici: `smoke_gpu_compare --scena zgrada --koraci 200 --samo gpu --put compute`, pa `--put fragment`.
 5. Crtanje (D34): uključi i isključi `Pola rezolucije` i `Svjetlo po celiji`, pogledaj ivice stola i zida; promijeni veličinu prozora.
-6. **Ponoviti poslije D38:** `smoke_gpu_compare --scena zgrada --koraci 60`, pa `--prepreke cijele` (stari način) i `--prepreke dio`. Prije D38 je `setObstacles` trajao 11 do 14 ms.
+6. ~~Ponoviti poslije D38~~ urađeno 2026-12-26 (GPU-015): `setObstacles` 13,93 → 4,87 ms.
 7. Mjerenje po protokolu: GPU prema CPU-u **sa svim nitima** (`smoke_gpu_compare --scena zgrada`, sa `--samo gpu` i `--samo cpu`), `SMOKE_GPU_MEASURE=10`, i otisak GPU-a u PERF_LOG.md.
 
 ## 12. Struktura foldera

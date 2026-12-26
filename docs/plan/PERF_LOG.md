@@ -1646,3 +1646,25 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 
 - **Zaključak:** ne smije rasti, jer ništa ne dodaje dim. Tačniji pritisak ne pomaže, a više koraka za isto vrijeme pogorša, pa je najvjerovatniji uzrok sama advekcija (semi-Lagrange ne čuva zbir). To nije posebno dokazano.
   Glavni ulaz je otvoren, pa dio dima može i izaći; stvarni rast zato može biti i veći.
+
+### GPU-015: D38 i D40 na Windowsu, put `compute`, PC-2: ZADRŽATI oba
+
+- **Pitanje:** GPU-011 i GPU-013 su izmjereni samo na PC-1 (put `fragment`). Vrijedi li dobitak i na RTX 4060 Ti s putem `compute`?
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (Ryzen 5 5500, RTX 4060 Ti, drajver 610.88, OpenGL 4.6), GNU 16.2.0, Release, plan napajanja High performance, kod `13d89dc`.
+  `smoke_gpu_compare --scena zgrada --koraci 60`, 240x64x192, svaki način u svom procesu, 10 krugova naizmjenično poslije zagrijavanja. Korak je medijan koraka, `setObstacles` prosjek 40 poziva;
+  u tabeli je medijan 10 pokretanja. Pozadinsko opterećenje nije posebno praćeno.
+
+| Način | Korak, ms (min do max) | `setObstacles`, ms (min do max) |
+| :--- | ---: | ---: |
+| CPU, 6 niti | 67,80 (65,63 do 75,10) | 25,35 (24,74 do 29,11) |
+| GPU, `--prepreke cijele --spojeno da` | 4,44 (4,41 do 4,51) | 13,93 (13,72 do 14,60) |
+| GPU, `--prepreke dio --spojeno ne` | 4,75 (4,71 do 4,90) | 4,76 (4,58 do 4,95) |
+| GPU, `--prepreke dio --spojeno da` (sada) | 4,37 (4,35 do 4,87) | 4,87 (4,60 do 5,74) |
+
+- **D38 (`setObstacles` samo oko promjene):** 13,93 → 4,87 ms, S = **2,86**, Δ = 65,1 %. Rasponi se ne preklapaju.
+- **D40 (gradijent i zidovi u jednom prolazu):** korak 4,75 → 4,37 ms, S = **1,09**, Δ = 7,9 %. Devet od deset pokretanja je ispod najbržeg starog (4,71); jedno je 4,87.
+- **S prema CPU-u sa 6 niti:** samo korak 14,3 → **15,5** (D40). Korak s preprekama 5,1 → **10,1** (D38); CPU `setObstacles` i dalje radi na cijeloj mreži, pa se to mora navesti uz ovaj broj.
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta; za D38 i D40 po 0 od 9 541 800 vrijednosti drugačije. `smoke_gpu_compare` kod 0 na oba puta (64³, 100 koraka: L1 najviše 3,2e-5 na kraju). Zgrada: L1 1,28e-6 na
+  10. koraku i 0,102 na 30. (ograničenje kao i prije).
+- **Zaključak:** oba dobitka vrijede i na PC-2, pa dijelove 2 (advekcija brzine) i 3 (sile) spajanja prolaza ima smisla probati.
+- **Nije izmjereno:** D38 i D40 na drugim mrežama i put `fragment` po protokolu na PC-2. S po mrežama iz pregleda PR-a #22 (`e4c497e`) nije u `perf/results.csv`, jer minimum i maksimum nisu sačuvani.
