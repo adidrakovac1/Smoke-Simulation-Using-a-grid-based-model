@@ -291,7 +291,7 @@ bool checkObstacleRegion(GpuPath path, Compared what) {
         }
     }
     if (what == Compared::Fused)
-        std::printf("  gradijent i zidovi u jednom prolazu: %zu od %zu vrijednosti drugacije, najvise %.3g (najveca gustina %.3g)\n",
+        std::printf("  spojeni prolazi sa zidovima: %zu od %zu vrijednosti drugacije, najvise %.3g (najveca gustina %.3g)\n",
                     wrong, compared, worst, most);
     else
         std::printf("  setObstacles samo oko promjene: %zu od %zu vrijednosti drugacije nego na cijeloj mrezi\n", wrong, compared);

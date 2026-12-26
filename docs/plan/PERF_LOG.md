@@ -1668,3 +1668,21 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
   10. koraku i 0,102 na 30. (ograničenje kao i prije).
 - **Zaključak:** oba dobitka vrijede i na PC-2, pa dijelove 2 (advekcija brzine) i 3 (sile) spajanja prolaza ima smisla probati.
 - **Nije izmjereno:** D38 i D40 na drugim mrežama i put `fragment` po protokolu na PC-2. S po mrežama iz pregleda PR-a #22 (`e4c497e`) nije u `perf/results.csv`, jer minimum i maksimum nisu sačuvani.
+
+### GPU-016: sile i zidovi u jednom prolazu (D41): ZADRŽATI
+
+- **Hipoteza:** kao GPU-013. Poslije pojačanja vrtloga poseban prolaz kroz cijelu mrežu mijenja samo zidove i porozne ćelije. Ako ćelija zida sama izračuna novu brzinu svojih otvorenih susjeda, taj prolaz otpada.
+- **Izmjena:** `confinement_solids.glsl` umjesto `confinement.glsl` + `solid_velocity.glsl`; formula je jednom napisana, u `confinement_rule.glsl`. Kad je `vorticityEps` = 0 ostaje stari način: `forces.glsl` bi za ćeliju zida računao
+  ventilatore i zaklon za do šest susjeda, a sve naše scene imaju pojačanje vrtloga.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`. Prije: `13d89dc`; sada: ova izmjena. `smoke_gpu_compare --samo gpu --koraci 60`, 10 krugova naizmjenično poslije zagrijavanja.
+
+| Slučaj, korak | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 4,37 (4,33 do 4,64) | 3,98 (3,94 do 4,18) | **1,10** | 8,9 % |
+| 128³, pomična prepreka | 2,93 (2,90 do 2,96) | 2,63 (2,62 do 2,65) | **1,11** | 10,2 % |
+
+- **Faza sile** (`--faze cekanje`, zgrada, po jedno pokretanje): 1,48 → 1,13 ms; ostale faze su iste do na šum.
+- **S prema CPU-u sa 6 niti** (ista sesija, CPU korak 68,37 (66,84 do 72,57) ms, `setObstacles` 25,52 ms): samo korak 15,7 → **17,2**, korak s preprekama 10,3 → **10,8** (CPU `setObstacles` radi na cijeloj mreži).
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije nego u odvojenim prolazima (pomične i porozne prepreke). Brzina namjerno umanjena za 1 % ne prođe (razlika 0,066 pri gustini 4,98). L1 prema CPU-u je
+  isti kao prije.
+- **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; tamo je provjerena samo tačnost na PC-2.

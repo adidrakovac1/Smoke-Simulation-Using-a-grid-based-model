@@ -96,7 +96,7 @@ struct PackedSor {
 };
 
 struct Kernels {
-    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, solidVelocity, advectVelocity, divergence, pressure,
+    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, confinementSolids, solidVelocity, advectVelocity, divergence, pressure,
         extendPressure, gradient, gradientSolids, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
         colourSources, extendColour, advectColour, uncoverColour, colourDrawing, copyRG, copyRGBA;
 
@@ -109,6 +109,7 @@ struct Kernels {
         load(forces, "forces.glsl", CellFormat::RGBA);
         load(vorticity, "vorticity.glsl", CellFormat::R);
         load(confinement, "confinement.glsl", CellFormat::RGBA);
+        load(confinementSolids, "confinement_solids.glsl", CellFormat::RGBA);
         load(solidVelocity, "solid_velocity.glsl", CellFormat::RGBA);
         load(advectVelocity, "advect_velocity.glsl", CellFormat::RGBA);
         load(divergence, "divergence.glsl", CellFormat::R);
@@ -303,12 +304,19 @@ struct GpuSolver::Impl {
             kernels.vorticity.use();
             kernels.vorticity.setInput("velocity", 0, f->velocity);
             kernels.vorticity.run(f->vorticity, CellBox::all(f->vorticity));
-            const GridKernel& c = kernels.confinement;
+            const bool        withSolids = fused && hasObstacles();
+            const GridKernel& c          = withSolids ? kernels.confinementSolids : kernels.confinement;
             c.use();
             c.setInput("velocity", 0, f->velocity);
             c.setInput("magnitude", 1, f->vorticity);
             c.set("epsilonDt", params.vorticityEps * dt);
+            if (withSolids) {
+                c.setInput("cells", 2, f->cells);
+                c.set("dragFactor", fadeFactor(dt, porousDrag));
+                c.set3("bodyVelocity", bodyVelocity);
+            }
             runInto(c, f->velocity, f->velocity0);
+            if (withSolids) return;
         }
         enforceSolidVelocity(fadeFactor(dt, porousDrag));
     }
