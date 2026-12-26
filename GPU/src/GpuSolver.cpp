@@ -96,7 +96,7 @@ struct PackedSor {
 };
 
 struct Kernels {
-    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, confinementSolids, solidVelocity, advectVelocity, divergence, pressure,
+    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, confinementSolids, solidVelocity, advectVelocity, advectVelocitySolids, divergence, pressure,
         extendPressure, gradient, gradientSolids, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
         colourSources, extendColour, advectColour, uncoverColour, colourDrawing, copyRG, copyRGBA;
 
@@ -112,6 +112,7 @@ struct Kernels {
         load(confinementSolids, "confinement_solids.glsl", CellFormat::RGBA);
         load(solidVelocity, "solid_velocity.glsl", CellFormat::RGBA);
         load(advectVelocity, "advect_velocity.glsl", CellFormat::RGBA);
+        load(advectVelocitySolids, "advect_velocity_solids.glsl", CellFormat::RGBA);
         load(divergence, "divergence.glsl", CellFormat::R);
         load(pressure, "pressure.glsl", CellFormat::R);
         load(sorPack, "sor_pack.glsl", CellFormat::RGBA);
@@ -335,12 +336,17 @@ struct GpuSolver::Impl {
     }
 
     void advectVelocity(float dt) {
-        const GridKernel& k = kernels.advectVelocity;
+        const bool        withSolids = fused && hasObstacles();
+        const GridKernel& k          = withSolids ? kernels.advectVelocitySolids : kernels.advectVelocity;
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.set("dt", dt);
+        if (withSolids) {
+            k.setInput("cells", 1, f->cells);
+            k.set3("bodyVelocity", bodyVelocity);
+        }
         runInto(k, f->velocity, f->velocity0);
-        enforceSolidVelocity(1.0f);
+        if (!withSolids) enforceSolidVelocity(1.0f);
     }
 
     void extendIntoSolids(const GridKernel& k, FieldTexture& field, FieldTexture& second, bool refreshGhost) {

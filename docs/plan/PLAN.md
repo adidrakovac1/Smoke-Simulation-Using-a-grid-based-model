@@ -281,6 +281,7 @@ izabran način bez preuzimanja s interneta. D8 je dodana istog dana.
 | D39 | GPU: stalan korak od 1/30 s u prozoru zgrade (2026-12-25, prijedlog Ermin, odobrio Adi) | Samo `GPU/viz/`: 30 koraka u sekundi uz akumulator vremena, najviše dva po slici; mijenja D37, gdje je `dt` pratio FPS. Razlog: količina dima zavisi od `dt` (GPU-008). Mjerni programi i S se ne mijenjaju. `GPU/README.md`, odjeljak 8. |
 | D40 | GPU: gradijent i zidovi u jednom prolazu (2026-12-25, Adi) | Samo u `GPU/`, prvi dio spajanja prolaza. Isti rezultat bit po bit na PC-1, korak zgrade 1,06 puta kraći (GPU-013). Stari način: `setFusedPasses(false)`. Sljedeći kandidat: advekcija brzine i zidovi. |
 | D41 | GPU: sile i zidovi u jednom prolazu (2026-12-26, Ermin; dio 3 iz PR-a #22) | Samo u `GPU/`, nastavak D40: pojačanje vrtloga i brzina u zidovima u jednom prolazu. Isti rezultat bit po bit na PC-2, korak zgrade 1,10 puta kraći (GPU-016). Stari način je isti prekidač, `setFusedPasses(false)`. |
+| D42 | GPU: advekcija brzine i zidovi u jednom prolazu (2026-12-26, Ermin; dio 2 iz PR-a #22) | Samo u `GPU/`, završava spajanje prolaza (D40, D41). Isti rezultat bit po bit na PC-2, korak zgrade 1,10 puta kraći (GPU-017). Stari način je isti prekidač, `setFusedPasses(false)`. |
 
 ---
 

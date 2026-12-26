@@ -89,7 +89,8 @@ gustine je između 2,1e-6 i 2,9e-5. Razlika raste s brojem koraka, jer je struja
   istoj sesiji). CPU verzija i dalje radi na cijeloj mreži i to se mora navesti uz taj S. `--prepreke cijele` vraća stari način.
 - **Gradijent i zidovi u jednom prolazu (D40, GPU-013).** Ćelija zida sama računa novu brzinu svojih otvorenih susjeda (`gradient_solids.glsl`), pa otpada poseban prolaz kroz cijelu mrežu. Isti rezultat bit po bit na PC-1; korak zgrade 16,25 → 15,27 ms.
   Pravilo za zidove je u `solid_rule.glsl` i dijele ga oba načina. `--spojeno ne` vraća stari način.
-- **Sile i zidovi u jednom prolazu (D41, GPU-016).** Isto za pojačanje vrtloga (`confinement_solids.glsl`); korak zgrade na PC-2 4,37 → 3,98 ms, S prema CPU-u **17,2**. Isti rezultat bit po bit; `--spojeno ne` vraća i ovo.
+- **Sile i zidovi u jednom prolazu (D41, GPU-016).** Isto za pojačanje vrtloga (`confinement_solids.glsl`); korak zgrade na PC-2 4,37 → 3,98 ms. Isti rezultat bit po bit; `--spojeno ne` vraća i ovo.
+- **Advekcija brzine i zidovi u jednom prolazu (D42, GPU-017).** Isto (`advect_velocity_solids.glsl`); 3,99 → 3,62 ms, pa je u zgradi na PC-2 S samog koraka **19,1**, a s preprekama **11,3**.
 
 **S prema CPU-u sa svim nitima** (PC-1, Apple M4, 10 niti, put `fragment`; PERF_LOG.md, GPU-007; 32³ je mjeren samo prije D36, S = 0,30 do 0,69):
 

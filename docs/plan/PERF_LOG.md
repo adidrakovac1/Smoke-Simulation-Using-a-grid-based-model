@@ -1686,3 +1686,19 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije nego u odvojenim prolazima (pomične i porozne prepreke). Brzina namjerno umanjena za 1 % ne prođe (razlika 0,066 pri gustini 4,98). L1 prema CPU-u je
   isti kao prije.
 - **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; tamo je provjerena samo tačnost na PC-2.
+
+### GPU-017: advekcija brzine i zidovi u jednom prolazu (D42): ZADRŽATI
+
+- **Hipoteza:** kao GPU-013 i GPU-016, za zadnji poseban prolaz u koraku. Dobitak može biti manji, jer ćelija zida mora za svakog otvorenog susjeda pratiti česticu unazad i interpolirati brzinu.
+- **Izmjena:** `advect_velocity_solids.glsl` umjesto `advect_velocity.glsl` + `solid_velocity.glsl`.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`. Prije: `641c2d2` (D41); sada: ova izmjena. `smoke_gpu_compare --samo gpu --koraci 60`, 10 krugova naizmjenično poslije zagrijavanja.
+
+| Slučaj, korak | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 3,99 (3,96 do 4,15) | 3,62 (3,59 do 3,64) | **1,10** | 9,4 % |
+| 128³, pomična prepreka | 2,64 (2,63 do 2,66) | 2,39 (2,37 do 2,43) | **1,10** | 9,5 % |
+
+- **S prema CPU-u sa 6 niti** (ista sesija, CPU korak 69,13 (68,41 do 73,63) ms, `setObstacles` 25,84 ms): samo korak 17,3 → **19,1**, korak s preprekama 10,7 → **11,3** (CPU `setObstacles` radi na cijeloj mreži).
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije. Brzina namjerno umanjena za 1 % ne prođe. L1 prema CPU-u je isti kao prije.
+- **Zaključak:** bojazan da je praćenje unazad preskupo se na PC-2 nije potvrdila. Spajanje prolaza je ovim završeno (D40, D41, D42): korak zgrade na PC-2 je sa 4,75 (GPU-015, bez spajanja) došao na 3,62 ms, u različitim sesijama.
+- **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; na PC-2 mu je provjerena samo tačnost.

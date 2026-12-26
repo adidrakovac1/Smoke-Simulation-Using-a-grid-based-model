@@ -86,7 +86,7 @@ public:
     /// setObstacles works only on the box around the cells that changed. false = on the whole grid, the version before
     /// D38: the same result, slower, only to compare the two.
     void setObstaclesByRegion(bool on);
-    /// The gradient (D40) and the vorticity confinement (D41) in one pass with the velocity of the solid cells.
+    /// The gradient (D40), the vorticity confinement (D41) and the advection of velocity (D42) in one pass with the velocity of the solid cells.
     /// false = in separate passes, only to compare the two.
     void setFusedPasses(bool on);
     bool hasObstacles() const;
