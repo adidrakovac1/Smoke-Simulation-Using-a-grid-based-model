@@ -478,38 +478,65 @@ GPU/
   metal/                    bilješka zašto se Metal ne koristi (D29)
 ```
 
-## 13. Ventilacioni kanal (D43)
+## 13. Ventilacioni kanal (D43, D44)
 
-**Stanje:** urađen je korak 1, kanal i rešetke. Slijede ventilator u kanalu i trenje, hlađenje dima i zaklopka, pa panel i mjerenje koraka. Do tada zrak kroz kanal u prozoru tjera samo uzgon.
+**Stanje:** urađen je korak 1: kanali, rešetke, izlaz napolje i dva režima. Slijede ventilator i trenje, hlađenje dima i zaklopka, pa mjerenje koraka. Ventilator u kanalu je zasad običan `SmokeFan` s izabranom brzinom od 3 m/s i ne zna za
+otpor kanala.
 
-**Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba: **dovod** iz kuhinje (požar) preko dnevne u ostavu i **povrat** nazad. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Svaki ima po jednu
-rešetku (otvor u dnu, 1,2 x 0,6 m) u sve tri sobe; one u dnevnoj su na početku zatvorene. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
+**Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba i kroz istočni zid napolje. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
 
-**Zašto dva.** Zrak je u modelu nestišljiv (div u = 0), pa u zatvorenu sobu ne može ući ako nema kuda izaći. Procjepi oko vrata ne pomažu: kroz njih ide dim, ali ne i protok zraka (D35). Izmjereno: kad se povrat zatvori, kroz
-dovod ostane 0,1 % protoka.
+- **Odvod dima** (narandžast): usis je na čelu kanala u kuhinji, odmah pod plafonom; zatim rešetke u dnevnoj i ostavi.
+- **Svjež zrak** (plav): iste sobe, u suprotnom smjeru.
+- Iza rešetke u ostavi svaki kanal ima **klapnu** prema vani.
 
-**Kako je povezano.** `buildingObstacles` prvo iskopa zrak kanala kroz zidove, pa oko njega upiše lim kao obične čvrste ćelije; solver o kanalu ne zna ništa posebno. Sve mjere su umnošci od 0,2 m, pa padaju na cijele ćelije i na 0,1 i na
-0,067 m. Kanal je zadano isključen, pa se brojevi mjernih programa ne mijenjaju (provjereno: `smoke_gpu_compare --scena zgrada` daje iste brojeve kao prije).
+| Režim | Klapne | Ostava | Šta se dešava |
+| :--- | :--- | :--- | :--- |
+| Kruženje | zatvorene | otvorena | zrak kruži između kuhinje i ostave i nosi dim tamo |
+| Odvod napolje | otvorene | zatvorena | dim izlazi iz zgrade, svjež zrak ulazi u kuhinju |
 
-**U prozoru:** tab `Zgrada`, `Ventilacija`: kvačica za kanale i po jedna za svaku rešetku. Dovod je narandžast, povrat plav, oba su providna da se vidi dim u njima. Bez miša: `SMOKE_BUILDING_DUCT=1`.
+**Zašto dva kanala.** Zrak je u modelu nestišljiv (div u = 0), pa u zatvorenu sobu ne može ući ako nema kuda izaći. Procjepi oko vrata ne pomažu: kroz njih ide dim, ali ne i protok zraka (D35). Kad se drugi kanal zatvori, protok padne na 0,1 %.
 
-**Provjera: `smoke_gpu_duct`** (`--celija`, `--koraci`, `--sve da` za sve rješavače, `--profil da`). Sva vrata i prozori su zatvoreni, a zrak gura običan `SmokeFan` od 3 m/s u dovodu. PC-1, put `fragment`, 900 koraka po 1/30 s, prosjek druge polovine:
+**Kako je povezano.** `buildingObstacles` prvo iskopa zrak kanala kroz zidove, pa oko njega upiše lim i zatvorene klapne kao čvrste ćelije. Sve mjere su umnošci od 0,2 m, pa padaju na cijele ćelije i na 0,1 i na 0,067 m. Dim vani blijedi kao
+ispred prozora (`Outflow`). Kanal je zadano isključen, pa mjerni programi daju iste brojeve kao prije.
 
-| Mreža i pritisak | Dovod, m³/s | Povrat, m³/s | Razlika | Raspon duž mirnog dijela dovoda |
+**U prozoru:** tab `Zgrada`, `Ventilacija`; pogled `Izlaz kanala`. Bez miša: `SMOKE_BUILDING_DUCT=1` (kruženje) ili `2` (odvod), `SMOKE_BUILDING_FINE=1` za mrežu od 0,067 m.
+
+**Provjera: `smoke_gpu_duct`** (`--celija`, `--koraci`, `--sve da`, `--uglovi`, `--profil`). Sva vrata i prozori su zatvoreni. PC-1, put `fragment`, 900 koraka po 1/30 s, prosjek druge polovine:
+
+| Mreža, režim, pritisak | Kroz odvod, m³/s | Kroz svjež zrak, m³/s | Razlika |
+| :--- | ---: | ---: | ---: |
+| 0,1 m, kruženje, multigrid 1 ciklus (prozor) | 0,4917 | -0,4964 | 0,94 % |
+| 0,1 m, kruženje, multigrid 8 ciklusa | 0,4936 | -0,4936 | 0,01 % |
+| 0,1 m, kruženje, SOR 6 iteracija | 0,4780 | -0,5318 | **11 %** |
+| 0,1 m, kruženje, SOR 40 iteracija | 0,4955 | -0,4986 | 0,64 % |
+| 0,1 m, odvod napolje, multigrid 1 ciklus | 0,5167 | -0,5282 | 2,21 % |
+| 0,067 m, kruženje, multigrid 2 ciklusa (prozor) | 0,4784 | -0,4786 | 0,05 % |
+| 0,067 m, odvod napolje, multigrid 2 ciklusa | 0,4902 | -0,4890 | 0,26 % |
+
+| Dim poslije 900 koraka, 0,1 m (zbir gustine) | Kuhinja | Dnevna | Ostava | Izašlo ukupno |
 | :--- | ---: | ---: | ---: | ---: |
-| 0,1 m, multigrid 1 ciklus (prozor) | 0,4906 | -0,4953 | 0,95 % | 0,18 % |
-| 0,1 m, multigrid 8 ciklusa | 0,4920 | -0,4941 | 0,43 % | 0,16 % |
-| 0,1 m, SOR 6 iteracija | 0,4757 | -0,5280 | **11 %** | 0,10 % |
-| 0,1 m, SOR 40 iteracija | 0,4893 | -0,4900 | 0,14 % | 0,46 % |
-| 0,067 m, multigrid 2 ciklusa (prozor) | 0,4791 | -0,4704 | 1,83 % | 1,25 % |
+| bez kanala | 74 454 | 0 | 0 | – |
+| kruženje | 54 714 | 0 | 10 350 | 0 |
+| odvod napolje | 53 813 | 0 | 0 | 13 987 |
 
-- **Granica je 5 %** (naš izbor) za razliku dovoda i povrata i za mirni dio kanala. Mirni dio je bar 1 m od rešetki i od krajeva ventilatora. Duž cijelog kanala raspon je 5 do 7 %: na krajevima ventilatora sila naglo počinje i prestaje, a
-  na mreži gdje je brzina u sredini ćelije projekcija tu ne ukloni svu divergenciju. Više ciklusa to ne popravlja.
-- **Zašto prosjek:** u jednom trenutku se dovod i povrat razlikuju i do 12 %, jer se zrak u sobama vrtloži.
+- **Granica je 5 %** (naš izbor) za razliku i za mirni dio kanala, bar 1 m od rešetki i krajeva ventilatora. Tamo je protok na svakom presjeku isti do na 0,02 %. Na krajevima ventilatora, gdje sila naglo počinje, odstupa do 6 %, i više ciklusa to ne popravlja.
+- **Zašto prosjek:** u jednom trenutku se dva kanala razlikuju i do 12 %, jer se zrak u sobama vrtloži.
 - **SOR sa 6 iteracija nije dovoljan** za dug, uzak kanal. Zgrada s kanalom treba ostati na multigridu.
-- **Dim** (sve zatvoreno, 900 koraka, zbir gustine u ostavi): 29,6 s kanalom i 0 bez njega; na 0,067 m 26,6 i 0. U dnevnoj, kroz koju kanal samo prolazi, je tačno 0.
-- **Geometrija:** zatvoren kanal nema rupa, a svaka rešetka vodi samo u svoju sobu (obilazak ćelija).
+- **Dim koji izađe se ne vraća:** kroz svjež zrak ga uđe 0,04 % onoga što je izašlo, iako su otvori 2 m jedan od drugog.
+- **U kuhinji** oba režima za 30 s ostave skoro isto dima; razlika je gdje završi ostatak: u ostavi ili vani.
 
-**Greška nađena usput: zgrada na 0,067 m je bila nestabilna.** S jednim ciklusom multigrida brzina zraka je do 30. koraka skočila na 31 m/s umjesto oko 7, i **bez kanala**; s kanalom na 77 m/s. S dva ciklusa je mirno (1 200 koraka, najviše 7,9 m/s), pa
-prozor na toj mreži sada sam uzme 2 ciklusa (`buildingCycles`). Dva predkoraka zaglađivanja ne pomažu; jedan ciklus s četiri završna pomaže, ali nije mjeren dalje. Uzrok nije ispitan. Mreža od 0,1 m nije imala grešku.
-Mjerenja na finijoj mreži (GPU-018) koriste SOR, pa ih ovo ne dira.
+**Zašto je usis pod plafonom.** Prva verzija je imala rešetku u dnu kanala, na 2,2 m. Dim je pod plafonom, pa je kanal vukao skoro čist zrak: za 30 s je napolje izašlo 45 umjesto oko 14 000.
+
+### Zrak kroz uglove prepreka (D44)
+
+**Problem.** U odvodu je izlazilo 14 do 16 % više zraka nego što ulazi, i s više ciklusa pritiska. Ćelija zida na uglu ima zrak s dvije strane, a pravilo za zidove (OBSTACLES.md, odjeljak 4) uzme prosjek onoga što svaka strana traži. Zbog toga brzina
+na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, gdje zrak usisava, to je oko 0,075 od 0,5 m³/s.
+
+**Rješenje.** Svaka komponenta brzine se uzima samo od susjeda po toj osi (`shaders/solid_rule.glsl`, varijanta `CORNERS_BY_AXIS`). Tada je protok kroz svako lice zida tačno nula (izmjereno po dijelovima zgrade).
+
+**Gdje važi.** Mijenja rezultat, pa je opcija `GpuSolver::setCornersByAxis`, zadano isključena; prozor zgrade je uključi samo kad su uključeni kanali. CPU ima staro pravilo i ne mijenja se (D28). Uticaj na brzinu koraka nije mjeren.
+
+### Zgrada na 0,067 m je bila nestabilna
+
+S jednim ciklusom multigrida brzina zraka je do 30. koraka skočila na 31 m/s umjesto oko 7, i **bez kanala**; s kanalom na 77 m/s. S dva ciklusa je mirno (1 200 koraka, najviše 7,9 m/s), pa prozor na toj mreži sada sam uzme 2 ciklusa
+(`buildingCycles`). Uzrok nije ispitan. Mreža od 0,1 m nije imala grešku, a mjerenja na finijoj mreži (GPU-018) koriste SOR, pa ih ovo ne dira.

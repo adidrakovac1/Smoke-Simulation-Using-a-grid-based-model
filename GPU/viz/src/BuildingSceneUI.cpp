@@ -167,17 +167,29 @@ void BuildingScene::DrawVentilation() {
     Ventilation& v = m_building.ventilation;
     bool changed = ImGui::Checkbox("Kanali pod plafonom prizemlja", &v.on);
     ImGui::BeginDisabled(!v.on);
+    for (const bool exhaust : {false, true}) {
+        if (ImGui::RadioButton(exhaust ? "Odvod napolje" : "Kruzenje", v.outside == exhaust)) {
+            v.setExhaust(exhaust);
+            changed = true;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(exhaust ? "Klapne prema vani otvorene, ostava zatvorena: dim izlazi iz zgrade, svjez zrak ulazi u kuhinju."
+                                      : "Klapne prema vani zatvorene: zrak kruzi izmedju kuhinje i ostave i nosi dim tamo.");
+        if (!exhaust) ImGui::SameLine();
+    }
     for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
         ImGui::PushID(static_cast<int>(n));
-        ImGui::Text("%-7s", buildingDucts()[n].name);
+        ImGui::Text("%-10s", buildingDucts()[n].name);
         for (std::size_t g = 0; g < 3; ++g) {
             ImGui::SameLine();
             changed = ImGui::Checkbox(buildingDucts()[n].grilles[g].name, &v.open[n][g]) || changed;
         }
         ImGui::PopID();
     }
+    ImGui::Checkbox("Ventilator u kanalu", &v.fan);  // read by SyncSolverParams before every step
     ImGui::EndDisabled();
-    ImGui::TextDisabled("Kanal jos nema svoj ventilator: zrak kroz njega tjera samo uzgon.");
+    if (v.on && v.fan && CountKind(Kind::Fan) >= smoke::kMaxFans)
+        ImGui::TextWrapped("U sceni je vec %d ventilatora, pa onaj u kanalu ne radi. Ukloni jedan.", smoke::kMaxFans);
     if (!changed) return;
     m_fixedDirty = true;
     RebuildDucts();

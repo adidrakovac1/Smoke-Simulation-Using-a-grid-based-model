@@ -95,9 +95,25 @@ struct PackedSor {
     }
 };
 
+// The passes that write the velocity of the solid cells (shaders/solid_rule.glsl).
+struct WallKernels {
+    GridKernel confinement, enforce, advectVelocity, gradient;
+
+    WallKernels(GpuPath path, bool cornersByAxis) {
+        const auto load = [&](GridKernel& kernel, const char* file) {
+            std::string error;
+            if (!kernel.load(file, path, CellFormat::RGBA, error, cornersByAxis ? "CORNERS_BY_AXIS" : nullptr)) throw std::runtime_error("GpuSolver: " + error);
+        };
+        load(confinement, "confinement_solids.glsl");
+        load(enforce, "solid_velocity.glsl");
+        load(advectVelocity, "advect_velocity_solids.glsl");
+        load(gradient, "gradient_solids.glsl");
+    }
+};
+
 struct Kernels {
-    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, confinementSolids, solidVelocity, advectVelocity, advectVelocitySolids, divergence, pressure,
-        extendPressure, gradient, gradientSolids, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
+    GridKernel sorPack, sorWalls, sorSweep, sorUnpack, sources, forces, vorticity, confinement, advectVelocity, divergence, pressure,
+        extendPressure, gradient, extendScalars, advectScalars, uncoverScalars, uncoverVelocity, drawing,
         colourSources, extendColour, advectColour, uncoverColour, colourDrawing, copyRG, copyRGBA;
 
     explicit Kernels(GpuPath path) {
@@ -109,10 +125,7 @@ struct Kernels {
         load(forces, "forces.glsl", CellFormat::RGBA);
         load(vorticity, "vorticity.glsl", CellFormat::R);
         load(confinement, "confinement.glsl", CellFormat::RGBA);
-        load(confinementSolids, "confinement_solids.glsl", CellFormat::RGBA);
-        load(solidVelocity, "solid_velocity.glsl", CellFormat::RGBA);
         load(advectVelocity, "advect_velocity.glsl", CellFormat::RGBA);
-        load(advectVelocitySolids, "advect_velocity_solids.glsl", CellFormat::RGBA);
         load(divergence, "divergence.glsl", CellFormat::R);
         load(pressure, "pressure.glsl", CellFormat::R);
         load(sorPack, "sor_pack.glsl", CellFormat::RGBA);
@@ -121,7 +134,6 @@ struct Kernels {
         load(sorUnpack, "sor_unpack.glsl", CellFormat::R);
         load(extendPressure, "extend_into_solids.glsl", CellFormat::R);
         load(gradient, "gradient.glsl", CellFormat::RGBA);
-        load(gradientSolids, "gradient_solids.glsl", CellFormat::RGBA);
         load(extendScalars, "extend_into_solids.glsl", CellFormat::RG);
         load(advectScalars, "advect_scalars.glsl", CellFormat::RG);
         load(uncoverScalars, "uncover_scalars.glsl", CellFormat::RG);
@@ -153,6 +165,8 @@ struct GpuSolver::Impl {
     long long   steps  = 0;
     float       lastDt = 0.0f;
     Kernels     kernels;
+    WallKernels             wallKernels;
+    std::unique_ptr<WallKernels> cornerKernels;  // made when cornersByAxis is switched on for the first time
     StageTimer  timer;
     std::unique_ptr<Fields> f;
 
@@ -171,6 +185,7 @@ struct GpuSolver::Impl {
     std::vector<std::uint8_t> fillPass;  // work space of fillUncovered
     bool  byRegion            = true;
     bool  fused               = true;
+    bool  cornersByAxis       = false;
     float bodyVelocity[3]     = {0.0f, 0.0f, 0.0f};
     bool  moves               = false;
     Gap   gap;
@@ -184,7 +199,9 @@ struct GpuSolver::Impl {
     mutable std::vector<float> hostDensity;  // target of the density() copy
 
     Impl(const GridSize& g, const SmokeParams& p, GpuPath wanted)
-        : path(checkedPath(wanted)), grid(g), params(p), kernels(wanted) {}
+        : path(checkedPath(wanted)), grid(g), params(p), kernels(wanted), wallKernels(wanted, false) {}
+
+    const WallKernels& walls() const { return cornersByAxis ? *cornerKernels : wallKernels; }
 
     bool hasObstacles() const { return !cells.empty(); }
 
@@ -306,7 +323,7 @@ struct GpuSolver::Impl {
             kernels.vorticity.setInput("velocity", 0, f->velocity);
             kernels.vorticity.run(f->vorticity, CellBox::all(f->vorticity));
             const bool        withSolids = fused && hasObstacles();
-            const GridKernel& c          = withSolids ? kernels.confinementSolids : kernels.confinement;
+            const GridKernel& c          = withSolids ? walls().confinement : kernels.confinement;
             c.use();
             c.setInput("velocity", 0, f->velocity);
             c.setInput("magnitude", 1, f->vorticity);
@@ -326,7 +343,7 @@ struct GpuSolver::Impl {
 
     void enforceSolidVelocity(float dragFactor, const CellBox& box) {
         if (!hasObstacles()) return;
-        const GridKernel& k = kernels.solidVelocity;
+        const GridKernel& k = walls().enforce;
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.setInput("cells", 1, f->cells);
@@ -337,7 +354,7 @@ struct GpuSolver::Impl {
 
     void advectVelocity(float dt) {
         const bool        withSolids = fused && hasObstacles();
-        const GridKernel& k          = withSolids ? kernels.advectVelocitySolids : kernels.advectVelocity;
+        const GridKernel& k          = withSolids ? walls().advectVelocity : kernels.advectVelocity;
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.set("dt", dt);
@@ -467,7 +484,7 @@ struct GpuSolver::Impl {
 
     void subtractGradient() {
         const bool        withSolids = fused && hasObstacles();
-        const GridKernel& k          = withSolids ? kernels.gradientSolids : kernels.gradient;
+        const GridKernel& k          = withSolids ? walls().gradient : kernels.gradient;
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.setInput("pressure", 1, f->pressure);
@@ -810,6 +827,12 @@ bool GpuSolver::setObstacles(const ObstacleGrid& grid) {
 }
 
 void GpuSolver::setObstaclesByRegion(bool on) { impl_->byRegion = on; }
+
+void GpuSolver::setCornersByAxis(bool on) {
+    Impl& s = *impl_;
+    if (on && !s.cornerKernels) s.cornerKernels = std::make_unique<WallKernels>(s.path, true);
+    s.cornersByAxis = on;
+}
 
 void GpuSolver::setFusedPasses(bool on) { impl_->fused = on; }
 

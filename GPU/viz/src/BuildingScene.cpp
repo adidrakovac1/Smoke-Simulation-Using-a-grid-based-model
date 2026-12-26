@@ -179,7 +179,7 @@ bool BuildingScene::Setup() {
 //   SMOKE_BUILDING_DRAG=frame,object,pixels   from that frame object n is dragged to the right, through the same code
 //                                             as the mouse
 //   SMOKE_BUILDING_FINE=1   the 0.067 m grid
-//   SMOKE_BUILDING_DUCT=1   the ventilation ducts exist from the start
+//   SMOKE_BUILDING_DUCT=1   the ventilation ducts exist from the start, air goes round; 2 = smoke out, fresh air in
 //   SMOKE_BUILDING_EDIT=1   adds, changes and removes objects of every kind and reports whether the solver followed
 void BuildingScene::ReadDemoSettings() {
     if (const char* v = std::getenv("SMOKE_BUILDING_VIEW")) {
@@ -203,8 +203,9 @@ void BuildingScene::ReadDemoSettings() {
     if (const char* drag = std::getenv("SMOKE_BUILDING_DRAG")) std::sscanf(drag, "%d,%d,%f", &m_demoDrag, &m_demoObject, &m_demoPixels);
     m_measureWindow = std::getenv("SMOKE_BUILDING_MEASURE") != nullptr;
     if (const char* tab = std::getenv("SMOKE_BUILDING_PANEL")) m_forcedTab = tab;
-    if (std::getenv("SMOKE_BUILDING_DUCT")) {
+    if (const char* duct = std::getenv("SMOKE_BUILDING_DUCT"); duct && std::atoi(duct) > 0) {
         m_building.ventilation.on = true;
+        m_building.ventilation.setExhaust(std::atoi(duct) == 2);
         m_fixedDirty              = true;
         RebuildDucts();
     }
@@ -318,7 +319,7 @@ void BuildingScene::RebuildDucts() {
         m_ducts[n] = metal.Build("BuildingDuct");
         const float y0 = d.lo.y - kDuctWall - 0.03f, y1 = d.lo.y - kDuctWall + 0.02f;
         for (std::size_t g = 0; g < d.grilles.size(); ++g) {
-            if (!v.open[n][g]) continue;
+            if (!v.open[n][g] || d.grilles[g].atEnd) continue;
             any = true;
             const float a = d.grilles[g].from, b = d.grilles[g].to, rim = 0.05f;
             bars.Add({a - rim, y0, d.lo.z - rim}, {b + rim, y1, d.lo.z});  // the frame, then the bars across the duct
@@ -327,6 +328,17 @@ void BuildingScene::RebuildDucts() {
             bars.Add({b, y0, d.lo.z}, {b + rim, y1, d.hi.z});
             for (float x = a + 0.1f; x < b - 0.05f; x += 0.1f) bars.Add({x - 0.01f, y0, d.lo.z}, {x + 0.01f, y1, d.hi.z});
         }
+        const auto louvre = [&](float x0, float x1) {  // across an end of the duct
+            const float rim = 0.06f;
+            any = true;
+            bars.Add({x0, d.lo.y - rim, d.lo.z - rim}, {x1, d.lo.y, d.hi.z + rim});
+            bars.Add({x0, d.hi.y - 0.02f, d.lo.z - rim}, {x1, d.hi.y, d.hi.z + rim});
+            bars.Add({x0, d.lo.y, d.lo.z - rim}, {x1, d.hi.y, d.lo.z});
+            bars.Add({x0, d.lo.y, d.hi.z}, {x1, d.hi.y, d.hi.z + rim});
+            for (float y = d.lo.y + 0.1f; y < d.hi.y - 0.05f; y += 0.1f) bars.Add({x0, y - 0.015f, d.lo.z}, {x1, y + 0.015f, d.hi.z});
+        };
+        louvre(d.hi.x, d.hi.x + 0.05f);  // on the outer face of the wall
+        if (d.grilles[0].atEnd && v.open[n][0]) louvre(d.grilles[0].from - 0.05f, d.grilles[0].from);
     }
     if (any) {
         m_ductBars.mesh = bars.Build("BuildingGrilles");
@@ -437,6 +449,7 @@ const std::vector<BuildingScene::Place>& BuildingScene::Places() {
         {"Spavaca 4", "bedroom4", 1, {-4.1f, up, 1.9f}, 137.0f, -14.0f},
         {"Ured", "office", 1, {4.1f, up, 1.9f}, 43.0f, -14.0f},
         {"Stepeniste", "stairs", 1, {-2.9f, 4.9f, 1.9f}, 52.0f, -28.0f},
+        {"Izlaz kanala", "vent", 0, {16.5f, 3.4f, -11.0f}, 140.0f, -7.0f},
     };
     return places;
 }
@@ -512,6 +525,7 @@ void BuildingScene::Step() {
     SyncSolverParams();
     smoke::gpuSceneSettings().gap = {0.01f * m_doorGap / CellSize(), kDoorMiddle / CellSize(), (kStorey + kDoorMiddle) / CellSize()};
     smoke::gpuSceneSettings().fanJet = {.seenFromMiddle = true, .rimBoost = m_rimBoost};
+    smoke::gpuSceneSettings().cornersByAxis = m_building.ventilation.on;  // the sharp edges of the ducts
     m_solver->step();
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);

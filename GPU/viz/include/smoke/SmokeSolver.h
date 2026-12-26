@@ -53,6 +53,7 @@ struct GpuSceneSettings {
     bool                  frozen = false;  ///< step() does nothing: for measuring the drawing on the same smoke
     gpu::Gap              gap;
     gpu::FanJet           fanJet;
+    bool                  cornersByAxis = false;  ///< GpuSolver::setCornersByAxis
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

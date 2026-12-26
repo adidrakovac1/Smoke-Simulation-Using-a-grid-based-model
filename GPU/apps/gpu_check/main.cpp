@@ -233,7 +233,7 @@ bool checkPackedSor(GpuPath path) {
 // setObstacles on the box around the change must leave the same bits as on the whole grid: after every call, after every
 // step, with colours, for both ways of storing SOR and for multigrid. The obstacles: a block that slides (less than a cell
 // per step), stops, jumps and goes to the corner of the box, a second one that appears and is taken away, a porous one.
-enum class Compared { Region, Fused };
+enum class Compared { Region, Fused, FusedCorners };  // FusedCorners: with setCornersByAxis
 
 bool checkObstacleRegion(GpuPath path, Compared what) {
     const smoke::GridSize grid{45, 31, 38};
@@ -267,6 +267,7 @@ bool checkObstacleRegion(GpuPath path, Compared what) {
         if (what == Compared::Region) whole.setObstaclesByRegion(false);
         else                          whole.setFusedPasses(false);
         for (GpuSolver* solver : {&whole, &region}) {
+            solver->setCornersByAxis(what == Compared::FusedCorners);
             solver->pressure().packedSor = method == 1;
             if (method == 2) solver->pressure().method = PressureMethod::Multigrid;
             solver->sourceColours().enabled = true;
@@ -290,13 +291,13 @@ bool checkObstacleRegion(GpuPath path, Compared what) {
             same();
         }
     }
-    if (what == Compared::Fused)
-        std::printf("  spojeni prolazi sa zidovima: %zu od %zu vrijednosti drugacije, najvise %.3g (najveca gustina %.3g)\n",
-                    wrong, compared, worst, most);
+    if (what != Compared::Region)
+        std::printf("  spojeni prolazi sa zidovima%s: %zu od %zu vrijednosti drugacije, najvise %.3g (najveca gustina %.3g)\n",
+                    what == Compared::FusedCorners ? ", uglovi po osi" : "", wrong, compared, worst, most);
     else
         std::printf("  setObstacles samo oko promjene: %zu od %zu vrijednosti drugacije nego na cijeloj mrezi\n", wrong, compared);
     // Another driver may round the fused formula differently.
-    if (what == Compared::Fused) return worst <= 1e-4 * most && most > 0.0;
+    if (what != Compared::Region) return worst <= 1e-4 * most && most > 0.0;
     return wrong == 0 && most > 0.0;
 }
 
@@ -366,6 +367,7 @@ int main() {
             ok = checkPackedSor(path) && ok;
             ok = checkObstacleRegion(path, Compared::Region) && ok;
             ok = checkObstacleRegion(path, Compared::Fused) && ok;
+            ok = checkObstacleRegion(path, Compared::FusedCorners) && ok;
             ok = checkWalls(path) && ok;
             ok = checkColours(path) && ok;
             const GLenum glError = glGetError();

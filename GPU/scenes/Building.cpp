@@ -197,9 +197,9 @@ const std::vector<Block>& buildingBlocks() {
 // the two ducts in one room are apart, or the air would go from one straight into the other.
 const std::array<Duct, 2>& buildingDucts() {
     static const std::array<Duct, 2> ducts{
-        Duct{"Dovod", {-8.0f, 2.4f, -5.6f}, {8.4f, kClear, -5.0f}, 1,
-             {Grille{"Kuhinja", -7.8f, -6.6f}, Grille{"Dnevna", 1.0f, 2.2f}, Grille{"Ostava", 7.0f, 8.2f}}},
-        Duct{"Povrat", {-5.4f, 2.4f, -7.6f}, {6.6f, kClear, -7.0f}, -1,
+        Duct{"Odvod dima", {-8.0f, 2.4f, -5.6f}, {kX + kWall, kClear, -5.0f}, 8.4f, 1,
+             {Grille{"Kuhinja", -8.2f, -8.0f, true}, Grille{"Dnevna", 1.0f, 2.2f}, Grille{"Ostava", 7.0f, 8.2f}}},
+        Duct{"Svjez zrak", {-5.4f, 2.4f, -7.6f}, {kX + kWall, kClear, -7.0f}, 6.6f, -1,
              {Grille{"Kuhinja", -5.2f, -4.0f}, Grille{"Dnevna", -2.2f, -1.0f}, Grille{"Ostava", 5.2f, 6.4f}}}};
     return ducts;
 }
@@ -207,19 +207,34 @@ const std::array<Duct, 2>& buildingDucts() {
 std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_t duct) {
     std::vector<Block> b;
     const Duct& d = buildingDucts()[duct];
-    const Vec3  lo{d.lo.x - kDuctWall, d.lo.y - kDuctWall, d.lo.z - kDuctWall}, hi{d.hi.x + kDuctWall, d.hi.y, d.hi.z + kDuctWall};
+    const Vec3  lo{d.lo.x - kDuctWall, d.lo.y - kDuctWall, d.lo.z - kDuctWall}, hi{d.hi.x, d.hi.y, d.hi.z + kDuctWall};
     b.push_back({Part::Duct, lo, {hi.x, hi.y, d.lo.z}});  // sides
     b.push_back({Part::Duct, {lo.x, lo.y, d.hi.z}, hi});
-    b.push_back({Part::Duct, {lo.x, lo.y, d.lo.z}, {d.lo.x, hi.y, d.hi.z}});  // ends
-    b.push_back({Part::Duct, {d.hi.x, lo.y, d.lo.z}, {hi.x, hi.y, d.hi.z}});
-    float from = d.lo.x;  // the bottom, between the open grilles
+    // The end in the kitchen, unless its grille is there; the other end is open.
+    if (!d.grilles[0].atEnd || !ventilation.open[duct][0]) b.push_back({Part::Duct, {lo.x, d.lo.y, d.lo.z}, {d.lo.x, d.hi.y, d.hi.z}});
+    if (!ventilation.outside) b.push_back({Part::Duct, {d.flap, d.lo.y, d.lo.z}, {d.flap + kDuctWall, d.hi.y, d.hi.z}});
+    float from = lo.x;  // the bottom, between the open grilles
     for (std::size_t g = 0; g < d.grilles.size(); ++g) {
-        if (!ventilation.open[duct][g]) continue;
+        if (!ventilation.open[duct][g] || d.grilles[g].atEnd) continue;
         b.push_back({Part::Duct, {from, lo.y, d.lo.z}, {d.grilles[g].from, d.lo.y, d.hi.z}});
         from = d.grilles[g].to;
     }
     b.push_back({Part::Duct, {from, lo.y, d.lo.z}, {d.hi.x, d.lo.y, d.hi.z}});
     return b;
+}
+
+SmokeFan buildingDuctFan(const GridSize& grid) {
+    const Duct& d = buildingDucts()[0];
+    SmokeFan f;
+    f.x        = (-3.0f - kBuildingBoxMin.x) / kBuildingBoxSize.x;
+    f.y        = (0.5f * (d.lo.y + d.hi.y) - kBuildingBoxMin.y) / kBuildingBoxSize.y;
+    f.z        = (0.5f * (d.lo.z + d.hi.z) - kBuildingBoxMin.z) / kBuildingBoxSize.z;
+    f.radius   = 0.45f / kBuildingBoxSize.x;  // reaches the corners of the duct, stays inside its walls
+    f.reach    = 1.0f / kBuildingBoxSize.x;
+    f.spread   = 0.0f;
+    f.speed    = 3.0f / cellSize(grid);
+    f.response = 8.0f;
+    return f;
 }
 
 const std::vector<Window>& buildingWindows() {

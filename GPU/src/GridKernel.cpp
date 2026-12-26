@@ -110,7 +110,7 @@ void GridKernel::release() {
     program_ = vertexArray_ = 0;
 }
 
-bool GridKernel::load(const std::string& fileName, GpuPath path, CellFormat output, std::string& error) {
+bool GridKernel::load(const std::string& fileName, GpuPath path, CellFormat output, std::string& error, const char* define) {
     if (!pathSupported(path)) {
         error = std::string("this OpenGL context cannot run the ") + pathName(path) + " path";
         return false;
@@ -132,7 +132,8 @@ bool GridKernel::load(const std::string& fileName, GpuPath path, CellFormat outp
     if (!compute && (!readShaderFile("layers.vert", vertex, error) || !readShaderFile("layers.geom", geometry, error)))
         return false;
 
-    const std::string source  = wrapper + "\n" + expanded;
+    const std::string variant = define ? std::string("#define ") + define + "\n" : "";
+    const std::string source  = wrapper + "\n" + variant + expanded;
     const GLuint      program = glCreateProgram();
     const bool ok = compute ? attachShader(program, GL_COMPUTE_SHADER, source, fileName, error)
                             : attachShader(program, GL_VERTEX_SHADER, vertex, "layers.vert", error) &&

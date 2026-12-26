@@ -56,15 +56,21 @@ struct Window {
 };
 
 /// The ventilation of the ground floor (D43): two straight ducts under the ceiling, from the burning kitchen over the living
-/// room to the store (supply) and back (return). Two, because the air is incompressible: a room with closed doors and
-/// windows takes in only as much air as it can give back. They cross the walls between the rooms, away from every door.
+/// room to the store and on through the east wall, and back. Two, because the air is incompressible: a room with closed doors
+/// and windows takes in only as much air as it can give back. They cross the walls between the rooms, away from every door.
+/// Behind the grille of the store each has a flap. Closed: the air goes round between the kitchen and the store and carries
+/// the smoke there. Open (and the store closed): the smoke leaves the building and fresh air comes into the kitchen.
 struct Grille {
     const char* name;
     float       from, to;  ///< the opening in the bottom of the duct, along x, as wide as the duct
+    /// In the end of the duct instead, right under the ceiling, where the smoke is. The air goes straight in; around the edge of
+    /// an opening in the bottom it turns sharply, and there the rule for the walls adds air (GPU/README.md, section 13).
+    bool        atEnd = false;
 };
 struct Duct {
     const char*           name;
-    Vec3                  lo, hi;    ///< the air inside; the ceiling is its top
+    Vec3                  lo, hi;    ///< the air inside; the ceiling is its top, hi.x the open end outside
+    float                 flap;      ///< the flap is from here to here + kDuctWall, along x
     int                   flow;      ///< +1 = along +x, -1 = along -x
     std::array<Grille, 3> grilles;   ///< kitchen, living room, store
 };
@@ -75,9 +81,21 @@ struct Ventilation {
     bool on = false;  ///< the ducts exist; off for the measuring programs, so that their numbers stay comparable
     /// Per duct and grille, true = open. The living room is only passed through at the start.
     std::array<std::array<bool, 3>, 2> open{{{true, false, true}, {true, false, true}}};
+    bool outside = false;  ///< both flaps are open
+    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctFan()
+
+    /// The two ways to use it: true = smoke out and fresh air in, false = round between the kitchen and the store.
+    void setExhaust(bool exhaust) {
+        outside = exhaust;
+        for (auto& duct : open) duct = {true, false, !exhaust};
+    }
 };
-/// The sheet metal of one duct, closed grilles included: what the solver sees as solid and what is drawn.
+/// The sheet metal of one duct, closed grilles and flaps included: what the solver sees as solid and what is drawn.
 std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_t duct);
+
+/// The fan in the duct for the smoke, above the living room: it fills the duct and blows towards the store and the outside.
+/// An ordinary fan with a chosen speed of 3 m/s, for now: it does not know the resistance of the duct.
+SmokeFan buildingDuctFan(const GridSize& grid);
 
 /// Everything that can change while the scene runs.
 struct BuildingState {

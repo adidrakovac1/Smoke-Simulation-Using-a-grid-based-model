@@ -39,7 +39,8 @@ public:
     /// Reads and compiles SMOKE_GPU_SHADER_DIR/<fileName> for this path. On failure returns false and error
     /// holds the compiler or linker log; "1:LINE" in it is a line of the formula file, "0:LINE" of the wrapper,
     /// "2:LINE" and up of the included files in their order. run() accepts only outputs of this format.
-    bool load(const std::string& fileName, GpuPath path, CellFormat output, std::string& error);
+    /// define: a name that is #defined in the formula, for a variant of it.
+    bool load(const std::string& fileName, GpuPath path, CellFormat output, std::string& error, const char* define = nullptr);
 
     void use() const;
     /// Location of a uniform; throws std::runtime_error if the shader does not use one with this name.

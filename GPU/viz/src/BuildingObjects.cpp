@@ -310,6 +310,8 @@ void BuildingScene::SyncSolverParams() {
             p.fans[fans++]    = f;
         }
     }
+    const Ventilation& air = m_building.ventilation;
+    if (air.on && air.fan && fans < static_cast<std::size_t>(smoke::kMaxFans)) p.fans[fans++] = buildingDuctFan(m_solver->gridSize());
     p.extraSourceCount = std::max(0, static_cast<int>(sources) - 1);
     p.fanCount         = static_cast<int>(fans);
     // D25: when no source emits any more and a window is open, the smoke that is left fades.
@@ -563,7 +565,7 @@ void BuildingScene::CheckEditing() {
     for (DoorState& door : m_doorStates) door.goal = 1.0f;
     while (m_objects.size() > before) RemoveObject(static_cast<int>(m_objects.size()) - 1);
     SyncSolverParams();
-    expect(solid() == cells && p.extraSourceCount == 2 && p.fanCount == 2, "everything added is removed again");
+    expect(solid() == cells && p.extraSourceCount == 2 && p.fanCount == 2 + (m_building.ventilation.on ? 1 : 0), "everything added is removed again");
     int first = 0;
     while (m_objects[static_cast<std::size_t>(first)]->Kind() != Kind::Source) ++first;
     RemoveObject(first);

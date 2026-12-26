@@ -90,6 +90,9 @@ public:
     /// The gradient (D40), the vorticity confinement (D41) and the advection of velocity (D42) in one pass with the velocity of the solid cells.
     /// false = in separate passes, only to compare the two.
     void setFusedPasses(bool on);
+    /// No air goes through the corners of obstacles (D44, shaders/solid_rule.glsl). false (default) = the rule of the CPU, which
+    /// smoke_gpu_compare needs. Changes the result.
+    void setCornersByAxis(bool on);
     bool hasObstacles() const;
 
     /// The density as an OpenGL 3D texture (GL_R32F, interior cells only, linear filtering), for drawing without
