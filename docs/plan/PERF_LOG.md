@@ -1718,3 +1718,24 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Nije izmjereno:** CPU i S na toj mreži, zauzeće memorije kartice, tačnost prema CPU-u.
 - **Prozor zgrade** (`smoke_gpu_viz`, monitor oko 75 Hz, vsync, po jedno pokretanje): izvana i u hodniku 75 slika/s i 30,0 koraka/s. Jedan korak zato stoji na ekranu naizmjenično 2 i 3 slike (27 i 40 ms); smeta li to, nije ocijenjeno.
   Protivpožarna vrata, 600 koraka po 1/30 s: u hodniku 1 415 dima kad se zatvore od 150. koraka, 9 217 kad su otvorena.
+
+### GPU-019: D41 i D42 na Macu, put `fragment`, PC-1: ZADRŽATI oba
+
+- **Pitanje:** GPU-016 i GPU-017 su izmjereni samo na PC-2 (put `compute`). Vrijedi li dobitak i na M4 s putem `fragment`?
+- **Mjerenje:** 2026-12-26 / Adi (Claude CLI) / PC-1 (Apple M4, 10 niti), AppleClang, Release, na punjaču, Low Power Mode isključen. Četiri načina u zasebnim procesima, 10 krugova s rotiranim redoslijedom poslije zagrijavanja:
+  `cc5d0e8 --spojeno ne`, `13d89dc` (D40), `641c2d2` (D40 + D41), `cc5d0e8` (D40 do D42). `smoke_gpu_compare --samo gpu`, zgrada 90 i 128³ 60 koraka. Korak, medijan 10 pokretanja, ms (min do max):
+
+| Način | zgrada | 128³, pomična prepreka |
+| :--- | ---: | ---: |
+| bez spajanja (`--spojeno ne`) | 16,62 (16,55 do 16,81) | 11,99 (11,97 do 12,26) |
+| D40 | 15,59 (15,52 do 16,08) | 11,32 (11,28 do 12,56) |
+| D40 + D41 | 14,68 (14,63 do 15,96) | 10,65 (10,55 do 10,72) |
+| D40 + D41 + D42 (sada) | 13,74 (13,66 do 13,84) | 9,87 (9,84 do 9,97) |
+
+- **D41:** zgrada S = **1,06**, Δ = 5,8 %; 128³ S = 1,06, Δ = 6,0 %. Medijani se jasno razlikuju, ali po jedno sporo pokretanje (15,96 i 12,56) prelazi u raspon drugog načina.
+- **D42:** zgrada S = **1,07**, Δ = 6,4 %; 128³ S = 1,08, Δ = 7,3 %. Rasponi se ne preklapaju.
+- **Sva tri spajanja zajedno:** zgrada S = **1,21**, Δ = 17,3 %. Bez prepreka (128³, Jacobi i SOR) nema promjene, kako se i očekuje.
+- **S prema CPU-u s 10 niti** (ista sesija, CPU korak 36,23 (35,86 do 37,78) ms, `setObstacles` CPU 10,05 i GPU 2,30 ms): samo korak 2,32 → **2,64**, korak s preprekama 2,58 → **2,89** (CPU `setObstacles` radi na cijeloj mreži).
+- **Tačnost:** `smoke_gpu_check` i `smoke_gpu_compare` kod 0. D41 je isti bit po bit. **D42 na Macu nije:** 230 911 od 9 541 800 vrijednosti je drugačije, najviše 6,7e-6 pri najvećoj gustini 4,98 (granica testa je 1e-4 najveće gustine). Na PC-2 je bilo 0.
+  Vjerovatno drajver u spojenom shaderu drugačije zaokruži praćenje unazad; to nije dokazano. L1 prema CPU-u na 64³ je najviše 2,5e-7 na 10. i 3,0e-5 na 100. koraku.
+- **Nije izmjereno:** druge mreže.
