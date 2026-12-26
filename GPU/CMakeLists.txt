@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.26)
 project(SmokeGpu VERSION 0.1.0 LANGUAGES C CXX)
 
-# GPU implementation of the smoke simulation (decisions D27, D28; GPU/README.md).
+# GPU implementation of the smoke simulation (decisions D27, D28, D29; GPU/README.md).
 #
 # This is a SEPARATE project with its own build folder:
 #   cmake -S GPU -B GPU/build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
@@ -15,9 +15,8 @@ project(SmokeGpu VERSION 0.1.0 LANGUAGES C CXX)
 #   - the CPU solver is linked only by the later comparison/benchmark programs (GPU/README.md, G2/G3),
 #     never by the GPU solver library itself.
 #
-# Technology: OpenGL 4.3 compute shaders (D28). macOS stops at OpenGL 4.1 (no compute shaders), so on a Mac
-# the library still builds, but the programs report at run time that the GPU part cannot run there.
-# A Metal version for macOS is an open point: PROVJERITI (GPU/metal/README.md).
+# Technology: OpenGL only (D29). With OpenGL 4.3+ (Windows, Linux) the stages run as compute shaders; macOS
+# stops at OpenGL 4.1, so there the same formulas run as fragment shaders. The path is chosen at run time.
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,35 +30,37 @@ set(SMOKE_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 option(SMOKE_GPU_BUILD_CHECK "Build smoke_gpu_check (can this computer run the GPU part?)" ON)
 
-if(APPLE)
-  message(STATUS "smoke_gpu: macOS has OpenGL 4.1 only, compute shaders (4.3) are not available. "
-                 "The GPU programs build but will not run here. Metal: PROVJERITI (GPU/metal/README.md)")
-endif()
-
 # --- Dependencies -----------------------------------------------------------------------------------------
-# GLFW: the same library and version the Renderer uses (Renderer/CMakeLists.txt), so no new dependency.
-# It is needed only to create an OpenGL context (an invisible window) for the compute shaders.
-include(FetchContent)
+# With the visualization (G4) the whole Renderer project is added first, unchanged: it brings RendererLib and its
+# libraries (GLFW and glad too). EXCLUDE_FROM_ALL: its TestApp, the CPU version, is not built here.
+option(SMOKE_GPU_BUILD_VIZ "Build smoke_gpu_viz: the smoke scenes drawn by the Renderer, simulated on the GPU" OFF)
 set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/_deps")
-FetchContent_Declare(glfw
-  GIT_REPOSITORY https://github.com/glfw/glfw.git
-  GIT_TAG        3.4
-  GIT_SHALLOW    TRUE
-)
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
-set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+if(SMOKE_GPU_BUILD_VIZ)
+  add_subdirectory(${SMOKE_REPO_ROOT}/Renderer ${CMAKE_BINARY_DIR}/renderer EXCLUDE_FROM_ALL)
+  add_library(smoke_gpu_glad ALIAS glad)
+else()
+  # GLFW: the same library and version the Renderer uses (Renderer/CMakeLists.txt), so no new dependency.
+  # It is needed only to create an OpenGL context (an invisible window) for the shaders.
+  include(FetchContent)
+  FetchContent_Declare(glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG        3.4
+    GIT_SHALLOW    TRUE
+  )
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+  set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+  endif()
+  FetchContent_MakeAvailable(glfw)
+  # glad: generated for OpenGL 4.6 core, so it already contains the compute shader functions.
+  add_library(smoke_gpu_glad STATIC ${SMOKE_REPO_ROOT}/Renderer/external/glad/src/glad.c)
+  target_include_directories(smoke_gpu_glad PUBLIC ${SMOKE_REPO_ROOT}/Renderer/external/glad/include)
 endif()
-FetchContent_MakeAvailable(glfw)
 
 find_package(OpenGL REQUIRED)
-
-# glad: generated for OpenGL 4.6 core, so it already contains the compute shader functions.
-add_library(smoke_gpu_glad STATIC ${SMOKE_REPO_ROOT}/Renderer/external/glad/src/glad.c)
-target_include_directories(smoke_gpu_glad PUBLIC ${SMOKE_REPO_ROOT}/Renderer/external/glad/include)
 
 # Public headers of the CPU solver (GridSize, SmokeParams, DensityView, StepTimings, ...): headers only.
 add_library(smoke_cpu_headers INTERFACE)
@@ -76,7 +77,9 @@ endfunction()
 # --- GPU solver library -------------------------------------------------------------------------------------
 add_library(smoke_gpu STATIC
   src/GpuContext.cpp
-  src/ComputeProgram.cpp
+  src/FieldTexture.cpp
+  src/GridKernel.cpp
+  src/Multigrid.cpp
   src/GpuSolver.cpp
 )
 target_include_directories(smoke_gpu PUBLIC include PRIVATE src)
@@ -87,11 +90,84 @@ smoke_gpu_set_warnings(smoke_gpu)
 
 # --- G0: smoke_gpu_check ------------------------------------------------------------------------------------
 if(SMOKE_GPU_BUILD_CHECK)
-  add_executable(smoke_gpu_check apps/gpu_check/main.cpp)
+  # Voxelizer.cpp (read only): ObstacleGrid::resize is defined there.
+  add_executable(smoke_gpu_check apps/gpu_check/main.cpp ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp)
   target_link_libraries(smoke_gpu_check PRIVATE smoke_gpu)
+  target_include_directories(smoke_gpu_check PRIVATE src)  # the check tests the internal building blocks too
   smoke_gpu_set_warnings(smoke_gpu_check)
   if(MINGW)
     # Static C++ runtime, as the Solver programs: starts without MSYS2 on PATH.
     target_link_options(smoke_gpu_check PRIVATE -static)
   endif()
+endif()
+
+# --- G3: smoke_gpu_compare ----------------------------------------------------------------------------------
+# The CPU solver is built from its own folder, unchanged, only as the reference (D28).
+option(SMOKE_GPU_BUILD_COMPARE "Build smoke_gpu_compare (GPU result against the CPU reference)" ON)
+if(SMOKE_GPU_BUILD_COMPARE)
+  if(NOT TARGET smoke_solver)
+    foreach(part CLI TESTS BENCH LAB PROF)
+      set(SMOKE_BUILD_${part} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    add_subdirectory(${SMOKE_REPO_ROOT}/Solver ${CMAKE_BINARY_DIR}/smoke-solver EXCLUDE_FROM_ALL)
+  endif()
+  add_executable(smoke_gpu_compare apps/gpu_compare/main.cpp scenes/Building.cpp)
+  target_include_directories(smoke_gpu_compare PRIVATE scenes)
+  target_link_libraries(smoke_gpu_compare PRIVATE smoke_gpu smoke_solver)
+  smoke_gpu_set_warnings(smoke_gpu_compare)
+  if(MINGW)
+    target_link_options(smoke_gpu_compare PRIVATE -static)
+  endif()
+endif()
+
+# --- G5: smoke_gpu_pressure ---------------------------------------------------------------------------------
+# Error against time of the pressure solvers on the GPU (D30). The mesh readers are only for the house scenario.
+add_executable(smoke_gpu_pressure
+  apps/gpu_pressure/main.cpp
+  scenes/Building.cpp
+  ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
+  ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
+)
+target_include_directories(smoke_gpu_pressure PRIVATE scenes)
+target_link_libraries(smoke_gpu_pressure PRIVATE smoke_gpu)
+target_compile_definitions(smoke_gpu_pressure PRIVATE SMOKE_HOUSE_DIR="${SMOKE_REPO_ROOT}/Integration/assets/house")
+smoke_gpu_set_warnings(smoke_gpu_pressure)
+if(MINGW)
+  target_link_options(smoke_gpu_pressure PRIVATE -static)
+endif()
+
+# --- G4: smoke_gpu_viz --------------------------------------------------------------------------------------
+# The scenes of the CPU visualization (Integration/, read only) compiled a second time, against
+# viz/include/smoke/SmokeSolver.h: the same class name and methods, but the work goes to GpuSolver. viz/include comes
+# first in the search path, so it replaces that header, smokeviz/Texture3D.h and smokeviz/VolumeRaymarchPass.h.
+if(SMOKE_GPU_BUILD_VIZ)
+  set(SMOKE_INTEGRATION ${SMOKE_REPO_ROOT}/Integration)
+  set(SMOKE_SCENE_SOURCES SmokeScene SmokeVolume SmokeSystem MeshBuild SceneObject HouseScene HouseSceneUI
+                          BoxOutline ObstacleObject SmokeUI Screenshot)
+  list(TRANSFORM SMOKE_SCENE_SOURCES PREPEND ${SMOKE_INTEGRATION}/src/)
+  list(TRANSFORM SMOKE_SCENE_SOURCES APPEND .cpp)
+  add_executable(smoke_gpu_viz
+    viz/src/main.cpp
+    viz/src/BuildingScene.cpp
+    viz/src/BuildingObjects.cpp
+    viz/src/BuildingSceneUI.cpp
+    scenes/Building.cpp
+    viz/src/SmokeSolver.cpp
+    viz/src/Texture3D.cpp
+    viz/src/VolumeRaymarchPass.cpp  # instead of the one in Integration/: draws the colours too (D32)
+    ${SMOKE_SCENE_SOURCES}
+    # Mesh loading and mesh -> cells: preparation before the simulation, not a part of the CPU step.
+    ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp
+    ${SMOKE_REPO_ROOT}/Solver/src/ObjLoader.cpp
+  )
+  # src: the light of the smoke (D34) is computed with GridKernel and FieldTexture.
+  target_include_directories(smoke_gpu_viz BEFORE PRIVATE viz/include scenes src)
+  target_include_directories(smoke_gpu_viz PRIVATE ${SMOKE_INTEGRATION}/include)
+  target_link_libraries(smoke_gpu_viz PRIVATE smoke_gpu RendererLib)
+  target_compile_definitions(smoke_gpu_viz PRIVATE
+    SMOKE_SHADER_DIR="${SMOKE_INTEGRATION}/shaders"
+    SMOKE_GPU_VIZ_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/viz/shaders"
+    SMOKE_ASSET_DIR="${SMOKE_INTEGRATION}/assets"
+    SMOKE_RENDERER_DIR="${SMOKE_REPO_ROOT}/Renderer"
+  )
 endif()

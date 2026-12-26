@@ -15,7 +15,10 @@ za cijeli korak, wavefront Jacobi, fuzija jezgara), bit po bit istu kao serijska
 Vizualizacija (`Integration/`) koristi `CpuParallel`; ostali programi ga uključuju sa `--niti T`. GPU ostaje van
 ove, CPU faze (D8); **D27 (2026-12-13):** GPU je idući dio projekta, u folderu `GPU/` (`GPU/README.md`), a `Solver/` je
 CPU referenca; **D28 (2026-12-16):** GPU je OpenGL 4.3 compute, gradi se i pokreće odvojeno, i zbog njega se ništa u
-`Solver/`, `Integration/` i `Renderer/` ne mijenja; `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
+`Solver/`, `Integration/` i `Renderer/` ne mijenja; **D29 (2026-12-23):** samo OpenGL, na macOS-u (4.1) iste formule
+rade kroz fragment shadere (bez Metala i CUDA-e); **D30 (2026-12-23):** GPU ima multigrid za pritisak (samo `GPU/`, CPU ga nema); **D31 (2026-12-24):** scena
+zgrade na dva sprata postoji samo u `GPU/`; **D32, D33 (2026-12-24):** na GPU-u SOR preskače zidove, dim ima boje po izvoru, a zgrada se
+uređuje kao kuća; **D34 (2026-12-24):** GPU crta dim u pola rezolucije i svjetlo računa po ćeliji (samo crtanje); **D35 (2026-12-24):** zgrada ima vrata na svim sobama, zatvorena malo propuštaju (samo `GPU/`); **D36 (2026-12-24):** GPU SOR radi u pakovanim teksturama, isti rezultat (`GPU/README.md`, odjeljak 6); **D37 (2026-12-24):** u prozoru zgrade izvori griju kao u CPU kući, ventilator je jači, a dim ide stvarnom brzinom (samo `GPU/viz/`); **D38 (2026-12-24):** GPU `setObstacles` radi samo oko promjene, isti rezultat; **D39 (2026-12-25):** prozor zgrade ima stalan `dt` = 1/30 s (samo `GPU/viz/`); `#pragma omp simd` je i dalje tehnika T8. **D20:** topli start pritiska,
 red-black SOR i spavanje niti (`ThreadWait::Block`, niži CPI) su opcije koje mijenjaju rezultat ili brzinu;
 zadani `SmokeParams{}` je i dalje referenca, a vizualizacija koristi red-black SOR (MATH.md 5.1). Ostale tehnike
 koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
@@ -24,6 +27,8 @@ koje mijenjaju rezultat (multigrid, FMA, ...) traže novu odluku tima.
 (vizualizacija), M-OBS (prepreke/mesh); tačke G0 do G3 su prošle. Šta još čeka Ermina ili tim piše u
 `docs/plan/TODO/MOBS_HANDOFF.md`. Za novi rad prvo predloži plan. Najvažnije pravilo objašnjavanja ispod vrijedi
 i dalje: Ermin uči.
+
+**PR #22 (GPU) se ne spaja na `main`** prije nego izađe bodovanje prvog dijela projekta, nikako prije.
 
 ## Gdje je šta
 
@@ -37,7 +42,7 @@ i dalje: Ermin uči.
   Bez prepreka rezultat mora ostati bit po bit isti kao PC-2 referenca (`smoke_bench --verify`).
 - `Integration/`: urađeno u M-VIZ (vizualizacija, `Integration/README.md`); jedino mjesto koje uključuje i Solver i Renderer.
   Dim je u "nevidljivoj kutiji" koja se kasnije postavlja u scenu (`docs/plan/ARCHITECTURE.md`, odjeljak 8).
-- `docs/`: literatura (PDF) i naši dokumenti u `docs/plan/`.
+- `docs/`: literatura (`CPU_literatura/`, `GPU_literatura/`) i naši dokumenti u `docs/plan/`.
 
 **Prije bilo kakvog rada pročitaj:** `docs/plan/ARCHITECTURE.md`, `PLAN.md`, `MATH.md`,
 `VERIFICATION.md`. Ako se nešto u kodu kosi s njima, zaustavi se i pitaj, nemoj tiho odstupati.

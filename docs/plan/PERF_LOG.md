@@ -1181,3 +1181,540 @@ perf/run_rounds.sh OUT 5 pre=<stari>/smoke_bench.exe none=Solver/build/smoke_ben
 perf/summarize_rounds.sh OUT pre none
 perf/summarize_rounds.sh OUT none sphere blanket
 ```
+
+---
+
+## 10. Multigrid za pritisak na GPU-u, PC-1 (2026-12-23, G5 / D30)
+
+### GPU-001: V-ciklus umjesto Jacobi i red-black SOR: ZADRŽATI (kao izbor)
+
+**Zamijenjeno sa GPU-002 (odjeljak 11):** ova verzija je u sceni s tankim preprekama divergirala. Brojevi za multigrid ispod
+vrijede za staru verziju.
+
+- Datum / računar: 2026-12-23 / PC-1 (Apple M4, GPU istog čipa, OpenGL 4.1, put `fragment`)
+- Commit: radno stablo na 182fb50 (osnova: Jacobi i SOR iz iste gradnje i istog pokretanja)
+- Nivo i tehnika: GPU, druga metoda (mijenja rezultat, odluka D30)
+- Hipoteza: Jacobi i SOR sporo uklanjaju dugačke greške, pa multigrid do iste tačnosti treba manje vremena, i razlika
+  raste s mrežom.
+- Postupak: `smoke_gpu_pressure`. Poslije 60 koraka se jednačina pritiska zadnjeg koraka rješava ponovo od p = 0, svakom
+  metodom. Jedno zagrijavanje i 10 ponavljanja; vrijeme na CPU satu između dva `glFinish`.
+- Parametri: V(0,2), omega 1,15, 4 iteracije na najgrubljem nivou. Gradnja: Release, AppleClang 21.0.0.21000101.
+- Greška: rms ostatka (div − laplasijan p) po ćelijama zraka, prema rms ostatku za p = 0.
+
+| Mreža | Metoda | Greška | Medijan (ms) | Raspon (ms) |
+| :--- | :--- | ---: | ---: | ---: |
+| 64³ | SOR 1,5, 6 it. | 25% | 2.509 | 2.296 do 3.056 |
+| 64³ | SOR 1,5, 96 it. | 4,2% | 26.978 | 26.602 do 27.504 |
+| 64³ | Jacobi, 40 it. | 7,5% | 6.072 | 5.935 do 6.331 |
+| 64³ | Jacobi, 320 it. | 2,2% | 44.153 | 43.416 do 45.967 |
+| 64³ | multigrid, 1 ciklus | 9,3% | 5.888 | 5.688 do 6.500 |
+| 64³ | multigrid, 2 ciklusa | 0,7% | 10.707 | 10.524 do 11.140 |
+| 64³ | multigrid, 4 ciklusa | 0,014% | 20.465 | 20.028 do 21.033 |
+| 128³ | SOR 1,5, 6 it. | 68% | 9.522 | 8.833 do 11.002 |
+| 128³ | SOR 1,5, 96 it. | 20% | 156.265 | 153.230 do 163.023 |
+| 128³ | Jacobi, 40 it. | 21% | 19.877 | 18.482 do 24.533 |
+| 128³ | Jacobi, 320 it. | 9,8% | 239.389 | 234.322 do 258.870 |
+| 128³ | multigrid, 1 ciklus | 10% | 11.269 | 8.820 do 14.896 |
+| 128³ | multigrid, 2 ciklusa | 1,3% | 17.372 | 16.792 do 18.276 |
+| 128³ | multigrid, 4 ciklusa | 0,037% | 37.742 | 34.016 do 39.814 |
+| 192³ | SOR 1,5, 6 it. | 100% | 27.394 | 25.180 do 30.593 |
+| 192³ | SOR 1,5, 96 it. | 43% | 507.996 | 494.800 do 568.946 |
+| 192³ | Jacobi, 40 it. | 31% | 83.762 | 59.518 do 123.791 |
+| 192³ | Jacobi, 320 it. | 19% | 752.588 | 743.280 do 837.931 |
+| 192³ | multigrid, 1 ciklus | 12% | 21.189 | 15.335 do 28.552 |
+| 192³ | multigrid, 2 ciklusa | 1,8% | 46.919 | 43.554 do 56.260 |
+| 192³ | multigrid, 4 ciklusa | 0,056% | 93.964 | 86.022 do 102.092 |
+| kuća 192x40x152 | SOR 1,5, 6 it. | 29% | 6.673 | 6.220 do 6.995 |
+| kuća 192x40x152 | SOR 1,5, 96 it. | 8,6% | 132.321 | 123.210 do 200.532 |
+| kuća 192x40x152 | Jacobi, 40 it. | 9,3% | 30.378 | 18.552 do 55.626 |
+| kuća 192x40x152 | Jacobi, 320 it. | 2,1% | 258.311 | 247.897 do 314.614 |
+| kuća 192x40x152 | multigrid, 1 ciklus | 15% | 12.385 | 9.834 do 15.809 |
+| kuća 192x40x152 | multigrid, 2 ciklusa | 1,7% | 17.825 | 17.253 do 18.602 |
+| kuća 192x40x152 | multigrid, 4 ciklusa | 0,57% | 35.390 | 34.115 do 38.787 |
+
+**S pri istoj tačnosti.** Osnova je najbrži izmjereni red (Jacobi 10 do 320, SOR 1,5 i 1,8 sa 3 do 96 iteracija) čija
+greška nije veća od multigridove. Ako takvog nema, osnova je najtačniji red (svuda Jacobi 320), pa je S donja granica.
+
+| Mreža | 1 ciklus | 2 ciklusa |
+| :--- | ---: | ---: |
+| 64³ | 1,03 (Δ +3%, prema Jacobi 40) | > 4,12 (Δ > +76%, prema Jacobi 320) |
+| 128³ | 21,24 (Δ +95%, prema Jacobi 320) | > 13,78 (Δ > +93%, prema Jacobi 320) |
+| 192³ | > 35,52 (Δ > +97%, prema Jacobi 320) | > 16,04 (Δ > +94%, prema Jacobi 320) |
+| kuća 192x40x152 | 0,77 (Δ -29%, prema Jacobi 20) | > 14,49 (Δ > +93%, prema Jacobi 320) |
+
+- **Hipoteza stoji za visoku tačnost i velike mreže.** S 2 ciklusa multigrid je na svakoj mreži tačniji od
+  svakog izmjerenog reda za Jacobi i SOR, a najmanje 4 puta brži od najtačnijeg među njima.
+- **Ne stoji za nisku tačnost na manjim mrežama.** S 1 ciklusom na 64³ i u kući dobitak nije
+  dokazan: rasponi se preklapaju (presuda "šum"), a u kući je medijan i lošiji (S 0,77).
+- SOR sa 6 iteracija (postavka scene) je na svim mrežama kraći od 2 ciklusa. Ko ne treba tačniji pritisak, multigridom ne
+  dobija vrijeme.
+- U kući poslije trećeg ciklusa greška pada sporije nego bez prepreka. Uzrok nije ispitan.
+- **Nije izmjereno:** put `compute`, PC-2, poređenje s CPU-om (CPU nema multigrid), broj ciklusa potreban za vidljivo bolji dim.
+- U `perf/results.csv` (`PC1-20261223-GPU001-*`) kolona `jacobi_iters` je broj iteracija, odnosno V-ciklusa, a `steps` broj
+  ponavljanja.
+
+Ponoviti: `GPU/build/smoke_gpu_pressure --mreza 128` i `--scena kuca`.
+
+---
+
+## 11. Multigrid s istom jednačinom na svim nivoima, PC-1 (2026-12-24, D30 / D31)
+
+### GPU-002: zatvorene strane ćelija i na najfinijem nivou: ZADRŽATI (ispravka greške)
+
+- Datum / računar: 2026-12-24 / PC-1 (Apple M4, OpenGL 4.1, put `fragment`). Commit: radno stablo na cf47444.
+- Razlog: u zgradi (D31) je GPU-001 divergirao, jer najfiniji i grubi nivoi nisu isto računali prepreku od jedne ćelije.
+- Postupak, parametri i greška kao u GPU-001, plus `--scena zgrada`. Jedno zagrijavanje, 10 ponavljanja.
+- Kod prepreka svaka metoda mjeri ostatak **svoje** jednačine (`Multigrid.h`), pa su greške multigrida i Jacobi/SOR u kući i
+  zgradi samo približno uporedive. Bez prepreka je jednačina ista.
+
+| Mreža | Metoda | Greška | Medijan (ms) | Raspon (ms) |
+| :--- | :--- | ---: | ---: | ---: |
+| 64³ | SOR 1,5, 6 it. | 25% | 2.881 | 2.752 do 3.334 |
+| 64³ | Jacobi, 40 it. | 7,5% | 6.498 | 6.365 do 6.878 |
+| 64³ | Jacobi, 320 it. | 2,2% | 50.539 | 47.619 do 59.516 |
+| 64³ | multigrid, 1 ciklus | 9,3% | 6.021 | 5.625 do 7.649 |
+| 64³ | multigrid, 2 ciklusa | 0,69% | 10.895 | 10.496 do 10.969 |
+| 64³ | multigrid, 4 ciklusa | 0,014% | 20.588 | 19.692 do 20.939 |
+| 128³ | SOR 1,5, 6 it. | 68% | 8.340 | 7.692 do 9.265 |
+| 128³ | Jacobi, 40 it. | 21% | 25.948 | 19.617 do 33.647 |
+| 128³ | Jacobi, 320 it. | 9,8% | 239.325 | 226.733 do 430.726 |
+| 128³ | multigrid, 1 ciklus | 10% | 12.329 | 10.587 do 13.459 |
+| 128³ | multigrid, 2 ciklusa | 1,3% | 22.647 | 20.335 do 27.635 |
+| 128³ | multigrid, 4 ciklusa | 0,037% | 44.712 | 41.675 do 56.245 |
+| 192³ | SOR 1,5, 6 it. | 100% | 33.152 | 29.432 do 36.132 |
+| 192³ | Jacobi, 40 it. | 31% | 83.548 | 62.567 do 96.305 |
+| 192³ | Jacobi, 320 it. | 19% | 759.005 | 744.291 do 823.996 |
+| 192³ | multigrid, 1 ciklus | 12% | 28.433 | 20.877 do 37.588 |
+| 192³ | multigrid, 2 ciklusa | 1,9% | 63.464 | 55.333 do 76.067 |
+| 192³ | multigrid, 4 ciklusa | 0,056% | 135.653 | 113.097 do 200.261 |
+| kuća 192x40x152 | SOR 1,5, 6 it. | 29% | 6.545 | 6.133 do 6.904 |
+| kuća 192x40x152 | Jacobi, 40 it. | 9,3% | 28.409 | 19.883 do 50.233 |
+| kuća 192x40x152 | Jacobi, 320 it. | 2,1% | 252.525 | 245.581 do 312.442 |
+| kuća 192x40x152 | multigrid, 1 ciklus | 14% | 12.111 | 10.062 do 16.995 |
+| kuća 192x40x152 | multigrid, 2 ciklusa | 1,5% | 18.043 | 17.339 do 18.371 |
+| kuća 192x40x152 | multigrid, 4 ciklusa | 0,53% | 38.880 | 37.549 do 40.945 |
+| zgrada 240x64x192 | SOR 1,5, 6 it. | 16% | 14.801 | 13.468 do 19.283 |
+| zgrada 240x64x192 | Jacobi, 40 it. | 12% | 125.138 | 113.314 do 194.636 |
+| zgrada 240x64x192 | Jacobi, 320 it. | 12% | 1048.942 | 1034.238 do 1135.294 |
+| zgrada 240x64x192 | multigrid, 1 ciklus | 18% | 17.983 | 16.308 do 19.350 |
+| zgrada 240x64x192 | multigrid, 2 ciklusa | 1,9% | 30.406 | 28.495 do 32.987 |
+| zgrada 240x64x192 | multigrid, 4 ciklusa | 1,1% | 68.647 | 54.706 do 101.202 |
+
+**S pri istoj tačnosti** (izbor osnove kao u GPU-001; ">" = osnova je manje tačna, S je donja granica):
+
+| Mreža | 1 ciklus | 2 ciklusa |
+| :--- | ---: | ---: |
+| 64³ | 1,08 (prema jacobi 40, šum) | > 4,64 (prema jacobi 320) |
+| 128³ | 19,41 (prema jacobi 320) | > 10,57 (prema jacobi 320) |
+| 192³ | > 26,69 (prema jacobi 320) | > 11,96 (prema jacobi 320) |
+| kuća 192x40x152 | 0,83 (prema jacobi 20, šum) | > 14,00 (prema jacobi 320) |
+| zgrada 240x64x192 | 0,82 (prema sor_1.5 6, šum) | > 1,83 (prema jacobi 20) |
+
+- Bez prepreka je greška kao u GPU-001. Vrijeme na 128³ i 192³ je veće nego u GPU-001 (druga sesija, pa samo okvirno);
+  mogući razlog je tekstura otvorenih strana (`RGBA32F`) koja se sada čita i na najfinijem nivou. Nije ispitano.
+- U zgradi osnova Jacobi i SOR ne ide ispod 12% ni s više iteracija, pa S tamo nema puno značenje.
+- Širenje dima u zgradi i gubitak dima sa SOR-om: `GPU/README.md`, odjeljak 7.
+- **Nije izmjereno:** put `compute`, PC-2, CPU sa svim nitima.
+
+### GPU-003: red-black SOR preskače ćelije unutar prepreka (D32): ZADRŽATI (ispravka greške)
+
+- **Hipoteza:** po CPU pravilu SOR računa i ćelije unutar zida, a crne ćelije uz zid čitaju taj pogrešan pritisak. Bez njih greška
+  treba padati s brojem iteracija, a vrijeme iteracije ostati približno isto.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, `smoke_gpu_pressure --scena zgrada --ponavljanja 10
+  --sor cpu|gpu`, 240x64x192, poslije 60 koraka, jedno zagrijavanje, ista sesija. Greška je RMS ostatak prema p = 0; svaka
+  varijanta ima svoje stanje poslije 60 koraka.
+
+| Iteracija | Greška, CPU pravilo | Greška, preskače | CPU pravilo, ms (min do max) | Preskače, ms (min do max) | S | Δ |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 37,8% | 44,8% | 6,16 (5,29 do 7,14) | 6,54 (5,64 do 7,34) | 0,94 | -6,2% |
+| 6 | 16,5% | 20,5% | 11,22 (11,13 do 11,88) | 12,01 (11,91 do 12,47) | 0,93 | -7,0% |
+| 12 | 12,1% | 9,5% | 20,09 (19,93 do 20,76) | 21,59 (21,37 do 22,15) | 0,93 | -7,5% |
+| 24 | 11,9% | 4,8% | 37,88 (37,39 do 39,04) | 40,81 (40,61 do 42,63) | 0,93 | -7,7% |
+| 48 | 12,1% | 2,8% | 74,17 (72,73 do 75,38) | 79,76 (78,62 do 81,41) | 0,93 | -7,5% |
+| 96 | 12,3% | 1,9% | 144,42 (143,69 do 147,19) | 157,04 (156,46 do 158,37) | 0,92 | -8,7% |
+
+- Iteracija je oko 7% sporija, a greška više ne staje na 12%, nego pada do 1,9%. Sa 6 iteracija ostatak nije manji (20,5% prema
+  16,5%): dobit je u dimu koji se više ne gubi (27 130 -> 96 522 poslije 300 koraka, `GPU/README.md`, odjeljak 7).
+- **Okvirno, nije po protokolu** (po jedno pokretanje, srednje vrijeme slike, 500 slika, pogled niz hodnik s bojama): 196,5 ms -> 122,4 ms kad
+  se zrak prema svjetlu prekine čim ostane manje od 0,1% svjetla, i 79,4 ms kad se uz to boja crta iz 16-bitne teksture. Zadnji
+  broj je iz scene poslije D33, pa nije čisto poređenje.
+- **Nije izmjereno:** put `compute`, PC-2, cijena boja po protokolu.
+
+### GPU-004: dim u pola rezolucije i svjetlo jednom po ćeliji (D34): ZADRŽATI
+
+Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacije i ne ulazi u S prema CPU-u.
+
+- **Hipoteza 1:** cijena crtanja raste s brojem piksela, pa četvrtina piksela treba smanjiti crtanje dima do 4 puta.
+- **Hipoteza 2:** susjedni zraci računaju skoro isto svjetlo; jednom po ćeliji je dovoljno.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, prozor 2560x1440, `SMOKE_GPU_MEASURE=10`: poslije 400 slika
+  svi načini se smjenjuju u 10 krugova (jedan krug zagrijavanja), na kraju slike `glFinish`. "Stoji" = simulacija zamrznuta, svi crtaju isti
+  dim; "radi" = uz korak simulacije, kao u upotrebi. Vrijeme je cijela slika (scena, dim, panel), medijan u ms.
+
+| Pogled | Staro | Pola rez. | Svjetlo | Oboje | S (oboje) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Hodnik, dim u boji, stoji | 85,0 | 28,1 | 46,1 | 17,2 | 4,94 |
+| Kuhinja (`Pozar`), stoji | 62,5 | 21,6 | 29,5 | 12,7 | 4,92 |
+| Stepenište, stoji | 22,0 | 10,5 | 22,7 | 11,1 | 1,99 |
+| Izvana, stoji | 14,4 | 9,9 | 12,7 | 9,0 | 1,60 |
+| Kuća, stoji | 31,8 | 13,8 | 24,4 | 11,6 | 2,73 |
+| Hodnik, dim u boji, radi | 113,1 | 54,0 | 73,6 | 43,8 | 2,58 |
+| Kuhinja (`Pozar`), radi | 78,8 | 42,6 | 49,3 | 33,9 | 2,32 |
+| Stepenište, radi | 46,5 | 33,2 | 44,3 | 32,5 | 1,43 |
+| Izvana, radi | 35,6 | 30,9 | 34,1 | 30,3 | 1,18 |
+| Kuća, radi | 48,8 | 26,3 | 36,2 | 22,2 | 2,20 |
+
+- **Slika:** razlika prema starom crtanju je u svim pogledima najviše 40 od 255, a manje od 0,01% piksela se razlikuje za više od 16.
+- **Nije pomoglo:** svjetlo na mreži 2x2x2 ćelije je jednako brzo kao po ćeliji (razlika unutar šuma), pa ostaje tačnije. Na stepeništu, gdje je dima
+  malo, svjetlo po ćeliji ne ubrzava ništa. U sceni s kutijom (64³) slika traje oko 10 ms i razlika se ne vidi.
+- Poslije ovoga je najveći dio slike sam korak simulacije.
+- **Nije izmjereno:** put `compute`, PC-2, veća mreža zgrade (360x96x288).
+
+### GPU-005: GPU prema CPU-u sa svim nitima, šest mreža (samo mjerenje)
+
+- **Hipoteza:** prolazi na GPU-u imaju stalnu cijenu pokretanja, pa S prema CPU-u sa svim nitima treba rasti s brojem ćelija.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, 4 + 6 jezgara; OpenGL 4.1, put `fragment`), Release, `smoke_gpu_compare`, kod `9d2361f`. Dvije gradnje:
+  bez OpenMP-a (1 nit) i s `libomp` 23.1.8 (10 niti). 10 krugova poslije jednog zagrijavanja; u krugu redom sve mreže s 1 niti, pa sve s 10.
+  40 koraka (192³: 20, zgrada: 30), prva petina se ne računa. CPU i GPU korak se smjenjuju, GPU vrijeme je s `glFinish`. U tabeli je medijan 10 medijana.
+  GPU kolona je iz pokretanja s 10 niti; S prema 1 niti koristi GPU vrijeme iz pokretanja s 1 niti. SOR po CPU pravilu (`--sor cpu`).
+
+| Mreža | Scenarij | CPU 1 nit, ms | CPU 10 niti, ms (min do max) | GPU, ms (min do max) | S prema 1 niti | S prema 10 niti | Δ prema 10 niti |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32³ | Jacobi, 40 it. | 0,77 | 4,29 (4,20 do 4,54) | 6,20 (6,14 do 6,35) | 0,13 | **0,69** | -44,4% |
+| 32³ | SOR, 6 it. | 1,34 | 0,86 (0,85 do 0,91) | 2,59 (2,58 do 2,68) | 0,48 | **0,33** | -199,4% |
+| 32³ | SOR, prepreke i ventilator | 1,41 | 1,15 (1,13 do 1,17) | 3,85 (3,79 do 3,94) | 0,35 | **0,30** | -234,8% |
+| 32³ | SOR, pomična prepreka | 1,42 | 1,16 (1,14 do 1,18) | 3,84 (3,78 do 3,97) | 0,36 | **0,30** | -231,0% |
+| 64³ | Jacobi, 40 it. | 5,95 | 7,82 (7,64 do 7,92) | 7,01 (6,98 do 7,25) | 0,85 | **1,12** | 10,4% |
+| 64³ | SOR, 6 it. | 10,64 | 3,06 (3,05 do 3,11) | 3,35 (3,32 do 3,41) | 2,58 | **0,91** | -9,5% |
+| 64³ | SOR, prepreke i ventilator | 11,03 | 3,41 (3,38 do 3,43) | 4,64 (4,58 do 4,81) | 2,06 | **0,73** | -36,3% |
+| 64³ | SOR, pomična prepreka | 11,06 | 3,45 (3,40 do 3,47) | 4,62 (4,57 do 4,74) | 2,23 | **0,75** | -34,1% |
+| 96³ | Jacobi, 40 it. | 46,14 | 17,19 (16,54 do 17,45) | 10,16 (9,35 do 10,94) | 2,59 | **1,69** | 40,9% |
+| 96³ | SOR, 6 it. | 46,20 | 8,59 (8,37 do 8,71) | 5,27 (5,13 do 5,33) | 5,62 | **1,63** | 38,6% |
+| 96³ | SOR, prepreke i ventilator | 50,70 | 10,61 (10,16 do 11,56) | 6,80 (6,76 do 7,33) | 4,23 | **1,56** | 35,9% |
+| 96³ | SOR, pomična prepreka | 50,17 | 10,79 (10,22 do 10,95) | 6,82 (6,77 do 7,03) | 4,78 | **1,58** | 36,8% |
+| 128³ | Jacobi, 40 it. | 81,89 | 30,34 (28,77 do 31,13) | 19,17 (18,77 do 19,55) | 4,13 | **1,58** | 36,8% |
+| 128³ | SOR, 6 it. | 96,03 | 18,55 (17,90 do 19,05) | 11,41 (10,72 do 12,11) | 5,07 | **1,62** | 38,4% |
+| 128³ | SOR, prepreke i ventilator | 105,75 | 22,76 (21,92 do 23,38) | 15,08 (14,49 do 16,25) | 4,90 | **1,51** | 33,7% |
+| 128³ | SOR, pomična prepreka | 101,09 | 22,54 (21,99 do 23,26) | 15,95 (14,92 do 17,41) | 4,63 | **1,41** | 29,2% |
+| 192³ | Jacobi, 40 it. | 153,34 | 69,14 (67,09 do 74,04) | 57,81 (57,50 do 61,69) | 2,42 | **1,20** | 16,4% |
+| 192³ | SOR, 6 it. | 297,48 | 60,03 (57,96 do 62,07) | 32,58 (32,41 do 35,04) | 8,26 | **1,84** | 45,7% |
+| 192³ | SOR, prepreke i ventilator | 315,55 | 72,06 (71,38 do 77,13) | 44,80 (44,63 do 47,05) | 6,22 | **1,61** | 37,8% |
+| 192³ | SOR, pomična prepreka | 316,28 | 73,31 (72,26 do 76,08) | 44,88 (44,56 do 45,79) | 6,48 | **1,63** | 38,8% |
+| zgrada 240x64x192 | SOR, požar i vrata | 141,58 | 35,67 (35,10 do 39,82) | 20,63 (20,42 do 21,95) | 5,22 | **1,73** | 42,2% |
+
+- **Hipoteza je djelimično potvrđena.** Do 64³ GPU nije brži (osim Jacobija prema 10 niti), a od 96³ jeste, u svim scenarijima. Poslije toga S ne raste stalno: ostaje oko 1,2
+  do 1,8. Uzrok nije ispitan; moguće je da i CPU i GPU čekaju istu, zajedničku memoriju M4.
+- **Jacobi do 64³:** 10 niti je sporije od jedne (64³: 7,82 prema 5,95 ms), pa je prema bržoj CPU varijanti S = 0,85, a ne 1,12.
+- **Zgrada:** S = 1,73 prema 10 niti i 5,22 prema jednoj. Ranijih 9,36 (jedno pokretanje, CPU 275,4 ms) se **nije ponovilo**: sada je CPU s
+  jednom niti 141,58 ms, a sa istih 60 koraka 143,54 ms. Razlog starog broja nije poznat; ne koristiti ga.
+- **Tačnost:** L1 razlika je u svim kockama ispod 1,4e-5. U zgradi je 1,4e-6 poslije 10 koraka, a 0,099 poslije 30. Isto daje i verzija prije D35 (`e5acad4`), i s otvorenim
+  vratima. Bez pojačanja vrtloga (`vorticityEps = 0`) ostaje 1,4e-6 i poslije 30 koraka: vrtlozi pojačavaju razliku u zaokruživanju.
+- **Nije izmjereno:** put `compute`, PC-2, vrijeme po fazama, CPU samo s 4 brza jezgra. CPU na ARM-u nema AVX2 jezgra, pa odnos na PC-2 može biti drugačiji.
+
+### GPU-006: GPU korak po fazama (samo mjerenje)
+
+- **Pitanje:** koja faza GPU koraka traje najduže, da se zna šta se isplati ubrzati.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, na punjaču, Low Power Mode isključen, kod `488a159`, `GPU/build-omp` (`libomp`, 10 niti).
+  10 krugova poslije jednog zagrijavanja, 60 koraka, prva petina se ne računa; u tabeli je medijan 10 medijana. SOR po CPU pravilu.
+- **Način (`--faze cekanje`):** u svakom drugom koraku program poslije svake faze pozove `glFinish` i pročita sat. Koraci između su obični, pa se zbir faza poredi s njima.
+
+| Faza (ms, udio u zbiru) | zgrada | 128³ Jacobi, 40 it. | 128³ SOR, 6 it. | 128³ SOR, prepreke | 128³ SOR, pomična prepreka |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| izvori | 1,62 (6 %) | 1,42 (6 %) | 1,45 (9 %) | 1,43 (8 %) | 1,45 (8 %) |
+| sile | 4,86 (19 %) | 2,61 (12 %) | 2,94 (18 %) | 3,35 (18 %) | 3,50 (18 %) |
+| advekcija brzine | 2,83 (11 %) | 1,20 (5 %) | 1,59 (10 %) | 1,92 (10 %) | 2,20 (12 %) |
+| divergencija + gradijent | 4,09 (16 %) | 2,23 (10 %) | 2,67 (16 %) | 3,28 (17 %) | 3,08 (16 %) |
+| pritisak | **9,86 (39 %)** | **13,44 (60 %)** | **5,79 (36 %)** | **6,90 (36 %)** | **6,92 (36 %)** |
+| advekcija dima i toplote | 2,34 (9 %) | 1,25 (6 %) | 1,68 (10 %) | 1,64 (9 %) | 1,86 (10 %) |
+| zbir faza (min do max) | 25,47 (24,68 do 26,10) | 22,53 (21,99 do 22,73) | 16,25 (15,37 do 16,93) | 18,90 (18,20 do 19,38) | 19,09 (18,57 do 20,44) |
+| pritisak (min do max) | 9,86 (9,51 do 10,41) | 13,44 (13,20 do 13,59) | 5,79 (5,26 do 6,31) | 6,90 (6,53 do 7,59) | 6,92 (6,52 do 8,24) |
+| običan GPU korak (min do max) | 21,02 (20,52 do 21,86) | 18,93 (18,72 do 19,31) | 10,72 (10,70 do 10,73) | 14,47 (14,44 do 14,92) | 14,59 (14,47 do 16,86) |
+| zbir / običan korak | 122 % | 119 % | 152 % | 131 % | 129 % |
+| CPU 10 niti (min do max) | 33,84 (33,61 do 39,36) | 28,32 (28,07 do 28,68) | 17,71 (17,66 do 17,90) | 21,67 (21,40 do 21,95) | 21,80 (21,55 do 24,11) |
+| S (CPU / običan GPU korak) | 1,61 | 1,50 | 1,65 | 1,50 | 1,49 |
+
+- **Najsporiji je pritisak** u svih pet slučajeva. U zgradi su to 18 prolaza: 6 iteracija, u svakoj crvene ćelije, crne ćelije i produženje u zidove.
+- **Zbir nije jednak koraku.** Veći je za 19 do 52 %, jer čekanje poslije svake faze košta i faze se ne mogu preklapati. Udjeli su zato približni: pritisak u zgradi je
+  39 % zbira, a 47 % običnog koraka. Kratke faze (izvori) su najviše precijenjene.
+- **Šta nije uspjelo:** `GL_TIME_ELAPSED` upiti (`--faze upiti`). U zgradi daju zbir 45,05 ms, a korak traje 20,52 ms (219 %). Vjerovatno se prolazi na M4
+  preklapaju pa se isto vrijeme broji više puta; uzrok nije ispitan. Zato ni vremena faza u prozoru vizualizacije na Macu nisu tačna.
+- **Cijena upita:** nije mjerljiva. Zgrada bez mjerenja 20,54 ms (20,43 do 20,73), s upitima 20,52 ms, pa GPU-005 (s upitima) ostaje uporediv.
+- **S u zgradi** je ovdje 1,65 bez mjerenja faza (GPU-005: 1,73, ali s 30 koraka umjesto 60).
+- **Procjena, nije izmjereno:** ako bi pritisak trajao upola kraće, korak zgrade bi bio oko 16 do 17 ms, a S oko 2,0 do 2,2. Da pritisak ne traje ništa, S bi bio oko 2,7 do 3,0.
+- **Nije izmjereno:** put `compute`, PC-2, divergencija odvojeno od gradijenta.
+
+### GPU-007: red-black SOR u pakovanim teksturama (D36)
+
+- **Hipoteza:** pritisak je najsporija faza (GPU-006), a svaki prolaz radi na cijeloj teksturi iako mijenja pola ćelija. Ako svaka boja ima svoju teksturu, s 4 ćelije u
+  jednom tekselu, i ako produženje u zidove uđe u iste prolaze, GPU čita i piše manje, pa pritisak treba biti kraći uz isti rezultat.
+- **Mjerenje:** 2026-12-24, PC-1 (Apple M4, OpenGL 4.1, put `fragment`), Release, na punjaču, Low Power Mode isključen, kod `615b17b`. CPU: `GPU/build-omp` (10 niti) i `GPU/build` (1 nit).
+  10 krugova poslije zagrijavanja, u krugu redom GPU prije i sada (redoslijed se mijenja), pa CPU. GPU i CPU se mjere **odvojeno** (`--samo gpu`, `--samo cpu`).
+  Koraci GPU / CPU: 100 / 40 (192³: 50 / 20, zgrada: 200 / 60, jedna nit: 30, na 128³ 20), prva petina se ne računa. „Prije“ je `--pakovano ne`. SOR po CPU pravilu.
+
+| Mreža | Scenarij | CPU 10 niti, ms (min do max) | GPU prije, ms (min do max) | GPU sada, ms (min do max) | GPU prije / sada | S prije | S sada | Δ prema 10 niti |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64³ | Jacobi, 40 it. | 7,49 (7,46 do 7,61) | 7,17 (7,13 do 7,26) | 7,19 (7,09 do 7,26) | 1,00 | 1,04 | **1,04** | 4,0% |
+| 64³ | SOR, 6 it. | 3,11 (3,08 do 3,40) | 3,24 (3,21 do 3,26) | 3,78 (3,76 do 3,81) | 0,86 | 0,96 | **0,82** | -21,5% |
+| 64³ | SOR, prepreke i ventilator | 3,44 (3,39 do 3,53) | 4,68 (4,62 do 4,72) | 4,52 (4,50 do 4,55) | 1,04 | 0,74 | **0,76** | -31,4% |
+| 64³ | SOR, pomična prepreka | 3,44 (3,39 do 3,48) | 4,64 (4,61 do 4,70) | 4,76 (4,73 do 4,83) | 0,97 | 0,74 | **0,72** | -38,7% |
+| 96³ | Jacobi, 40 it. | 16,62 (16,25 do 16,83) | 8,75 (8,68 do 8,89) | 8,82 (8,69 do 8,96) | 0,99 | 1,90 | **1,88** | 46,9% |
+| 96³ | SOR, 6 it. | 8,79 (8,23 do 11,00) | 4,74 (4,72 do 4,97) | 4,83 (4,78 do 5,00) | 0,98 | 1,86 | **1,82** | 45,1% |
+| 96³ | SOR, prepreke i ventilator | 10,09 (9,67 do 10,64) | 6,31 (6,29 do 6,73) | 5,79 (5,71 do 5,82) | 1,09 | 1,60 | **1,74** | 42,6% |
+| 96³ | SOR, pomična prepreka | 10,21 (9,90 do 10,57) | 6,33 (6,31 do 6,37) | 6,03 (5,95 do 6,06) | 1,05 | 1,61 | **1,69** | 41,0% |
+| 128³ | Jacobi, 40 it. | 31,14 (28,92 do 32,00) | 20,04 (18,10 do 23,25) | 18,42 (18,08 do 19,39) | 1,09 | 1,55 | **1,69** | 40,8% |
+| 128³ | SOR, 6 it. | 18,80 (17,84 do 19,31) | 11,13 (10,23 do 11,62) | 8,75 (8,66 do 8,82) | 1,27 | 1,69 | **2,15** | 53,4% |
+| 128³ | SOR, prepreke i ventilator | 23,11 (21,80 do 23,86) | 14,84 (13,82 do 15,09) | 11,64 (11,40 do 11,67) | 1,27 | 1,56 | **1,99** | 49,6% |
+| 128³ | SOR, pomična prepreka | 22,34 (21,90 do 22,66) | 14,03 (13,92 do 14,28) | 11,68 (11,59 do 11,77) | 1,20 | 1,59 | **1,91** | 47,7% |
+| 192³ | Jacobi, 40 it. | 76,33 (68,65 do 80,65) | 64,95 (56,83 do 70,13) | 65,93 (56,77 do 70,87) | 0,99 | 1,18 | **1,16** | 13,6% |
+| 192³ | SOR, 6 it. | 63,87 (58,06 do 67,24) | 34,25 (31,93 do 35,66) | 27,55 (27,22 do 28,55) | 1,24 | 1,87 | **2,32** | 56,9% |
+| 192³ | SOR, prepreke i ventilator | 75,22 (70,75 do 78,64) | 46,77 (44,05 do 48,13) | 36,95 (36,39 do 38,00) | 1,27 | 1,61 | **2,04** | 50,9% |
+| 192³ | SOR, pomična prepreka | 74,57 (73,26 do 76,14) | 44,63 (44,00 do 45,22) | 36,92 (36,73 do 37,83) | 1,21 | 1,67 | **2,02** | 50,5% |
+| zgrada | SOR, požar i vrata | 36,25 (33,98 do 37,50) | 20,77 (19,85 do 21,48) | 16,12 (15,91 do 16,42) | 1,29 | 1,75 | **2,25** | 55,5% |
+
+- **Zgrada:** pritisak 9,86 (9,14 do 10,32) → 5,33 (5,24 do 5,40) ms (`--faze cekanje`), 1,85 puta kraće; cijeli korak 1,29 puta kraći. **S = 2,25** prema 10 niti i **8,81** prema jednoj niti (142,09 (141,40 do 144,84) ms).
+- **S zavisi i od CPU-a:** u ovoj sesiji je CPU u zgradi bio 36,25 ms (raspon do 37,50), a u sesiji sat ranije, istog CPU koda, 33,84 ms. S tim bi S bio 2,10, pa ga treba čitati kao 2,1 do 2,25.
+- **Hipoteza je potvrđena od 128³.** Na 96³ je dobitak do 9 %, a na 64³ je SOR bez prepreka sporiji (0,86): cijena pakovanja i raspakivanja je tu veća od uštede. Jacobi se nije mijenjao, a na 128³ mu se
+  medijani razlikuju 9 %, pa je to mjera šuma.
+- **Tačnost:** pakovano prema starom najviše 4,1e-6 gustine (najveća 3,33) na dvije mreže, oba pravila zida, sa i bez pomične prepreke (`smoke_gpu_check`). Prema CPU-u: L1 najviše 3,0e-5 na 64³ poslije 100
+  koraka, u zgradi 1,5e-6 poslije 10. Provjereno istim programom prije i poslije mjerenja.
+- **Međukorak, samo odvojene boje (jedna ćelija po tekselu):** 10 krugova uz smjenjivanje CPU-a i GPU-a: pritisak u zgradi 10,06 → 7,69 ms, korak 21,44 → 20,46 ms. Zamijenjen pakovanjem, kod nije sačuvan.
+- **Zašto `--samo`:** kad se CPU i GPU smjenjuju u istom programu, brži pritisak usporava ostale faze (sile 4,8 → 6,3 ms) i CPU (34 → 40 ms), pa korak ostaje oko 20,5 ms. Uzrok nije ispitan; moguće je da
+  sistem spusti takt. Stara verzija daje isto na oba načina (oko 21 ms), pa brojevi iz GPU-005 ostaju uporedivi.
+- **Šta nije prihvaćeno, 16-bitna polja** (`RGBA16F` umjesto `RGBA32F` za brzinu i pakovani pritisak): korak zgrade 10,71 ms (10,66 do 10,76), ali L1 prema CPU-u poslije 10 koraka je 1,0e-2 umjesto 1,5e-6.
+  Upola manje podataka tako mnogo ubrza korak, pa je vjerovatno da GPU na M4 najviše čeka memoriju, koju dijeli s CPU-om.
+- **Greška u postupku:** taj 16-bitni program je prvo greškom izmjeren kao rezultat (S = 3,16), jer `make` nije ponovo preveo fajlove vraćene u istoj sekundi. Otkriveno provjerom tačnosti; mjerenje je ponovljeno.
+- **Nije izmjereno:** put `compute` i PC-2.
+
+### GPU-008: zavisi li dim u zgradi od `dt` (samo mjerenje)
+
+- **Pitanje (Ermin, PR #22):** od D37 `dt` prati FPS, pa brži računar uradi više kraćih koraka za istu sekundu. Mijenja li to izgled?
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, kod `a3bf961`, `smoke_gpu_viz`, zgrada 240x64x192 sa zadanim postavkama, 20 s simuliranog vremena.
+  `SMOKE_BUILDING_DT=<s> SMOKE_BUILDING_LOG=1`. Po jedno pokretanje; isti `dt` daje isti ispis (provjereno za 1/15 s). Zbir gustine:
+
+| `dt` | Koraka | Kuhinja (vatra) | Hodnik | Ostatak prizemlja | Ukupno | Prema 1/15 s |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1/15 s | 300 | 48 278 | 10 136 | 29 316 | 87 789 | – |
+| 1/30 s | 600 | 50 977 | 7 327 | 13 993 | 72 306 | -18 % |
+| 1/60 s | 1200 | 44 200 | 7 359 | 15 461 | 67 030 | -24 % |
+| 1/75 s | 1500 | 42 082 | 7 344 | 16 748 | 66 175 | -25 % |
+| 1/120 s | 2400 | 39 089 | 7 572 | 18 439 | 65 104 | -26 % |
+
+- **Zaključak:** da, izgled zavisi od `dt`. Najveći skok je između 1/15 i 1/30 s; od 1/30 do 1/120 s ukupna količina padne još 10 %. Uzrok nije ispitan (razmazivanje advekcije samo po sebi
+  ne objašnjava manju ukupnu količinu). S se ne mijenja, jer mjerni programi imaju stalan `dt`.
+- **Greška u postupku:** prva serija je odbačena, jer je prozor primao miša i tastere tokom mjerenja. Sada ih uz `SMOKE_BUILDING_DT` ne prima.
+
+### GPU-009: nagib ventilatora dalje od vatre (samo prozor, ne brzina)
+
+- **Pitanje (Adi):** zašto ventilator slabije pomjera dim kad se odmakne od izvora i dok se vuče.
+- **Mjerenje:** 2026-12-24, PC-1, zgrada poslije 40 s punjenja, zatim 3 s s ventilatorom, `dt` = 1/30 s, multigrid s jednim ciklusom. Po jedno pokretanje, privremeni program (nije sačuvan).
+  „Pomjeren dim“ je pola zbira razlika gustine prema istom stanju bez ventilatora; u njemu je i haotično razilaženje, pa se čita samo unutar iste lokacije.
+
+| Mjesto | Nagib | Zrak u mlazu, stoji / vuče se 2 m/s | Pomjeren dim, stoji | Pomjeren dim, vuče se 2 m/s |
+| :--- | ---: | ---: | ---: | ---: |
+| kuhinja, uz vatru | 15° | 3,73 / 3,10 m/s | 33 630 | 40 824 |
+| kuhinja, uz vatru | 35° | 3,61 / 3,05 m/s | 45 142 | 57 811 |
+| istočna soba | 15° | 3,81 / 3,17 m/s | 11 298 | 14 351 |
+| istočna soba | 35° | 3,69 / 3,10 m/s | 14 929 | 18 229 |
+| hodnik (skoro bez dima) | 15° | 3,81 / 3,18 m/s | 10 792 | 11 271 |
+| hodnik (skoro bez dima) | 35° | 3,68 / 3,04 m/s | 10 623 | 11 345 |
+
+- **Zaključak:** mlaz je svuda skoro jednako jak, ali je dim pod plafonom: u istočnoj sobi je gustina 1,53 na 2,5 do 3 m, a 0,05 na 1 do 1,5 m. Zadani nagib novog ventilatora je zato 35°.
+- **Prvi ventilator ostaje na 10°:** s 35° je u hodniku poslije 400 koraka 6 395 dima umjesto 13 395.
+- **Kućište kao prepreka** (dodano poslije `c9e049c`): predmet se 2 s vuče brzinom 2 m/s kroz dim uz vatru, `dt` = 1/30 s, po jedno pokretanje. Pomjeren dim u kuhinji:
+
+| Predmet | Ćelija | Pomjeren dim |
+| :--- | ---: | ---: |
+| ventilator, ugašen, samo kućište | 94 | 4 339 |
+| ventilator, mlaz bez kućišta (prije) | 0 | 30 757 |
+| ventilator, mlaz i kućište (sada) | 94 | 30 793 |
+| stolica | 160 | 5 924 |
+| ormar | 2 184 | 14 239 |
+
+  Prije je ugašen ventilator prolazio kroz dim bez ikakvog traga. S kućištem je u hodniku poslije 400 koraka (prvi ventilator, miruje) 11 987 dima umjesto 13 395.
+- **Radijus i rub mlaza (D38):** isto stanje, nagib 35°, 3 s, po jedno pokretanje. „Staro“ je CPU pravilo, a „novo“ gleda zaklon od sredine ventilatora. Pomjeren dim:
+
+| Mjesto | Radijus | Staro | Novo | Novo, `rimBoost` 1 | Novo, `rimBoost` 3 | Novo, `rimBoost` 8 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| kuhinja, prema vatri | 0,5 m | 46 191 | 45 797 | 51 777 | 58 399 | 60 933 |
+| kuhinja, prema vatri | 1,0 m | 93 193 | 95 989 | 104 104 | 115 472 | 116 603 |
+| kuhinja, prema vatri | 1,5 m | 91 250 | 102 747 | 106 954 | 111 929 | 115 798 |
+| kuhinja, od vatre | 0,5 m | 30 689 | 30 104 | 32 931 | 34 826 | 35 686 |
+| kuhinja, od vatre | 1,0 m | 65 107 | 63 651 | 67 808 | 72 657 | 74 566 |
+| kuhinja, od vatre | 1,5 m | 85 812 | 81 461 | 90 595 | 99 736 | 104 949 |
+| istočna soba, od izvora | 0,5 m | 11 389 | 11 164 | 12 023 | 12 876 | nije izmjereno |
+
+  Sama popravka zaklona vidi se samo u uglu s radijusom 1,5 m (+13 %); drugdje je razlika do 5 % u oba smjera. Dnevna soba nije izmjerena, serija je prekinuta.
+- **Kruženje dima (2026-12-25):** kuhinja od početka, vatra i zadani ventilator iza nje (6 m/s, nagib 10°), `dt` 1/30 s, poslije 20 s, po jedno pokretanje. Vrtnja je zbir momenta brzine oko sredine sobe podijeljen najvećim
+  mogućim (0 = nema kruženja, 1 = sve u istom smjeru).
+
+| Ventilator | Vrtnja 1 do 2 m | Brzina zraka 1 do 2 m, m/s |
+| :--- | ---: | ---: |
+| isključen | 0,02 | 0,15 |
+| radijus 0,5 m (zadano), `rimBoost` 0 | 0,32 | 0,95 |
+| radijus 0,5 m (zadano), `rimBoost` 3 | 0,39 | 1,39 |
+| radijus 1,0 m, `rimBoost` 0 | 0,81 | 2,96 |
+| radijus 1,0 m, `rimBoost` 3 | 0,77 | 3,62 |
+
+  Kruženje pravi ventilator, a jači rub mu ubrza zrak. Zato `rimBoost` nije stalno 3, nego klizač `Jaci rub` u prozoru zgrade, zadano 0. Popravka zaklona ovdje ne mijenja ništa.
+- **Predmet kroz dim (2026-12-25):** isto stanje, predmet se 2 s vuče 2 m/s dok ventilator radi. Promijenjen dim ispod 1 m i iznad 2 m: stol 40 % i 7 %, ormar 53 % i 20 %. Stari i novi `setObstacles` (D38) daju iste brojeve.
+
+### GPU-010: tekstura u `fillUncovered` se čuva: ZADRŽATI
+
+- **Hipoteza (Ermin, PR #22):** `setObstacles` pri pomjeranju pravi novu 3D teksturu i puni je dvaput. Ako se napravi jednom, poziv treba biti kraći.
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, Release, `smoke_gpu_compare --samo gpu`, 10 krugova naizmjenično poslije zagrijavanja. **Na bateriji i u Low Power Modu**, pa vrijedi samo odnos
+  prije / sada, ne apsolutna vremena. Prije: `GpuSolver.cpp` iz `e4c497e`; sada: `a3bf961`. `setObstacles` je prosjek poziva, jer samo neki otkriju ćeliju.
+
+| Slučaj | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada, `setObstacles` | 22,45 (21,37 do 23,24) | 20,92 (20,29 do 22,11) | 1,07 | 6,8 % |
+| 128³ pomična prepreka, `setObstacles` | 16,11 (14,89 do 17,21) | 15,11 (13,97 do 15,88) | 1,07 | 6,3 % |
+| zgrada, korak | 20,89 (20,22 do 21,74) | 21,96 (20,63 do 22,55) | 0,95 | -5,1 % |
+| 128³ pomična prepreka, korak | 15,54 (14,69 do 17,55) | 14,99 (14,04 do 16,12) | 1,04 | 3,5 % |
+
+- **Zaključak:** mali dobitak u `setObstacles`, a rasponi se djelimično preklapaju. Kod koraka nije mijenjan, pa su -5 i +3,5 % šum; dobitak od 7 % je istog reda. Izmjena ostaje jer uklanja nepotreban posao, a ne zbog dokazanog ubrzanja.
+- **Dijelovi `setObstacles`** (zgrada, 3 pokretanja, čekanje GPU-a poslije svakog dijela, medijan): petlja po ćelijama na CPU-u 3,1 ms, upis ćelija 4,0, brzina i dim u zidovima 3,6. Kad se otkrije ćelija (45 od 144
+  poziva) još: petlje na CPU-u 7,3, **nova tekstura s nulama 5,6 (sada uklonjeno)**, upis 4,2, shaderi 3,8. Najviše bi donijelo raditi samo na dijelu mreže oko prepreke; nije urađeno.
+- **Nije izmjereno:** na punjaču, put `compute` i PC-2.
+
+### GPU-011: `setObstacles` samo oko promjene (D38): ZADRŽATI
+
+- **Hipoteza:** kad se pomjere vrata ili jedan predmet, promijeni se mali dio mreže, a `setObstacles` obrađuje i šalje sve ćelije (dijelovi: GPU-010). Ako radi samo u kvadru oko promjene, treba biti višestruko kraći.
+- **Mjerenje:** 2026-12-24, PC-1, put `fragment`, Release, na punjaču, Low Power Mode isključen, bez drugih prozora simulacije. `smoke_gpu_compare --samo gpu`, 10 krugova naizmjenično poslije zagrijavanja, zgrada 90 i 128³ 60
+  koraka. Dvije odvojene izmjene, svaka prema prethodnoj. `setObstacles` je prosjek poziva s čekanjem GPU-a.
+
+| Slučaj | Izmjena | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| zgrada, `setObstacles` | kvadar | 8,50 (8,45 do 9,37) | 3,21 (3,19 do 5,33) | **2,65** | 62,2 % |
+| zgrada, `setObstacles` | pretraga bez grananja | 3,26 (3,23 do 3,28) | 2,35 (2,31 do 2,38) | **1,39** | 27,9 % |
+| 128³ pomična prepreka, `setObstacles` | kvadar | 6,31 (6,20 do 8,53) | 2,76 (2,73 do 2,85) | **2,29** | 56,3 % |
+| 128³ pomična prepreka, `setObstacles` | pretraga bez grananja | 2,80 (2,75 do 2,83) | 2,29 (2,26 do 2,36) | **1,22** | 18,2 % |
+| zgrada, korak | kvadar | 16,24 (16,15 do 16,40) | 16,23 (16,14 do 17,03) | 1,00 | 0,1 % |
+| 128³ pomična prepreka, korak | kvadar | 11,66 (11,59 do 12,83) | 11,71 (11,66 do 11,83) | 1,00 | -0,4 % |
+
+- **S prema CPU-u s 10 niti** (ista sesija, CPU 60 koraka: korak 38,87 (36,68 do 41,22) ms, `setObstacles` 11,82 (10,32 do 12,52) ms): samo korak 2,39; korak s preprekama **2,05 → 2,73**. CPU `setObstacles` nije
+  mijenjan, pa ovaj drugi broj ne poredi isti algoritam i to se mora navesti.
+- **Tačnost:** `smoke_gpu_check` poredi oba načina poslije svakog poziva i koraka (klizanje sporije od ćelije, zaustavljanje, skok, ugao mreže, pojava i uklanjanje, porozno; oba SOR-a i multigrid): 0 od 9 541 800
+  vrijednosti drugačije. S namjerno pogrešnim rubom test javi 468 065. L1 prema CPU-u na 64³ je isti kao prije.
+- **Zašto kraće nego u GPU-010** (20,92 ms): tada je Mac bio u Low Power Modu, a uz to su radili i drugi prozori simulacije. Zato je „prije“ izmjereno ponovo.
+- **Prozor zgrade:** priprema mreže prije `setObstacles` traje oko 0,5 ms (jedno pokretanje), pa tu nije mijenjano ništa.
+- **Nije izmjereno:** put `compute` i PC-2, gdje je `setObstacles` trajao 11 do 14 ms.
+
+### GPU-012: stalan korak od 1/30 s u prozoru zgrade (D39, izgled, ne brzina)
+
+- **Provjera:** 2026-12-25, PC-1, `smoke_gpu_viz` bez miša, `SMOKE_BUILDING_LOG=1`, prosjek preko 23 do 26 s. Nije mjerenje po protokolu (1 do 2 pokretanja).
+
+| Pogled | Verzija | Slika/s | Koraka/s |
+| :--- | :--- | ---: | ---: |
+| izvana | `dt` prati FPS | 32,4 i 32,2 | 32,4 i 32,2 |
+| izvana | stalan `dt` | 35,1 i 38,4 | 29,9 i 30,0 |
+| hodnik | `dt` prati FPS | 28,2 | 28,2 |
+| hodnik | stalan `dt` | 26,5 | 29,9 |
+
+- **Zaključak:** korak je 30 puta u sekundi i iznad i ispod 30 FPS. U hodniku zato ima nešto manje slika. S se ne mijenja.
+- **Nije provjereno:** trza li kretanje na 60 i više FPS (PC-2).
+
+### GPU-013: gradijent i zidovi u jednom prolazu (D40): ZADRŽATI
+
+- **Hipoteza:** poslije oduzimanja gradijenta pritiska poseban prolaz ponovo čita i piše brzinu u svim ćelijama, a mijenja samo zidove i predmete. Ako ćelija zida sama izračuna novu brzinu svojih otvorenih susjeda, taj prolaz
+  nije potreban. Takvih ćelija je malo, a jedno čitanje i pisanje cijelog polja otpada.
+- **Mjerenje:** 2026-12-25, PC-1, put `fragment`, Release, na punjaču, Low Power Mode isključen. `smoke_gpu_compare --samo gpu --spojeno ne|da`, 10 krugova naizmjenično poslije zagrijavanja, zgrada 90 i 128³ 60 koraka.
+
+| Slučaj | Dva prolaza, ms (min do max) | Jedan prolaz, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 16,25 (16,04 do 16,36) | 15,27 (15,06 do 15,38) | **1,06** | 6,0 % |
+| zgrada, SOR preskače zidove | 16,30 (16,19 do 16,54) | 15,26 (15,13 do 15,66) | **1,07** | 6,4 % |
+| 128³, pomična prepreka | 11,71 (11,68 do 11,88) | 11,02 (10,93 do 11,20) | **1,06** | 5,9 % |
+
+- **S prema CPU-u s 10 niti** (ista sesija, CPU 40,09 (34,04 do 41,51) ms): 2,47 → **2,63**. CPU se u sesiji mnogo mijenjao, pa je pouzdaniji odnos dva GPU načina.
+- **Tačnost:** `smoke_gpu_check` poredi oba načina poslije svakog koraka, s pomičnim i poroznim preprekama: 0 od 9 541 800 vrijednosti drugačije. Drugi drajver smije drugačije zaokružiti, pa test dopušta 1e-4 najveće
+  gustine; gradijent namjerno umanjen za 1 % ne prođe (razlika 3,4e-3 pri gustini 4,98). L1 prema CPU-u je isti kao prije.
+- **Bez prepreka** se ništa ne mijenja, jer tog prolaza ni prije nije bilo.
+- **Nije izmjereno:** put `compute` i PC-2.
+
+### GPU-014: provjetravanje sobe i zbir dima (izgled i tačnost, ne brzina)
+
+- **Dugme `Provjetri sobu`:** 2026-12-25, PC-1, `smoke_gpu_viz`, `dt` 1/30 s, `SMOKE_BUILDING_AIR=1200` (klik poslije 40 s), vatra gori, po jedno pokretanje. Dim u kuhinji: pri kliku 88 603; 20 s poslije 70 691, a bez klika 117 556 (-40 %).
+- **Zbir dima:** zgrada poslije 40 s punjenja, zatim izvori ugašeni, prozori zatvoreni, bez blijedjenja. Zbir gustine otvorenih ćelija prema početku (287 138), po jedno pokretanje, privremeni program (nije sačuvan):
+
+| Slučaj | 5 s | 10 s | 20 s |
+| :--- | ---: | ---: | ---: |
+| bez ventilatora, `dt` 1/30 s | -1,0 % | -1,0 % | -0,3 % |
+| ventilator 6 m/s, `dt` 1/30 s | +1,2 % | +3,6 % | **+8,7 %** |
+| isto, 8 ciklusa pritiska umjesto 1 | +1,0 % | +3,2 % | +8,4 % |
+| isto, `dt` 1/60 s | +3,1 % | +6,5 % | +15,8 % |
+| isto, `dt` 1/15 s | +1,1 % | -0,3 % | -1,7 % |
+| isto, bez pojačanja vrtloga | +6,0 % | +14,4 % | +32,2 % |
+
+- **Zaključak:** ne smije rasti, jer ništa ne dodaje dim. Tačniji pritisak ne pomaže, a više koraka za isto vrijeme pogorša, pa je najvjerovatniji uzrok sama advekcija (semi-Lagrange ne čuva zbir). To nije posebno dokazano.
+  Glavni ulaz je otvoren, pa dio dima može i izaći; stvarni rast zato može biti i veći.
+
+### GPU-015: D38 i D40 na Windowsu, put `compute`, PC-2: ZADRŽATI oba
+
+- **Pitanje:** GPU-011 i GPU-013 su izmjereni samo na PC-1 (put `fragment`). Vrijedi li dobitak i na RTX 4060 Ti s putem `compute`?
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (Ryzen 5 5500, RTX 4060 Ti, drajver 610.88, OpenGL 4.6), GNU 16.2.0, Release, plan napajanja High performance, kod `13d89dc`.
+  `smoke_gpu_compare --scena zgrada --koraci 60`, 240x64x192, svaki način u svom procesu, 10 krugova naizmjenično poslije zagrijavanja. Korak je medijan koraka, `setObstacles` prosjek 40 poziva;
+  u tabeli je medijan 10 pokretanja. Pozadinsko opterećenje nije posebno praćeno.
+
+| Način | Korak, ms (min do max) | `setObstacles`, ms (min do max) |
+| :--- | ---: | ---: |
+| CPU, 6 niti | 67,80 (65,63 do 75,10) | 25,35 (24,74 do 29,11) |
+| GPU, `--prepreke cijele --spojeno da` | 4,44 (4,41 do 4,51) | 13,93 (13,72 do 14,60) |
+| GPU, `--prepreke dio --spojeno ne` | 4,75 (4,71 do 4,90) | 4,76 (4,58 do 4,95) |
+| GPU, `--prepreke dio --spojeno da` (sada) | 4,37 (4,35 do 4,87) | 4,87 (4,60 do 5,74) |
+
+- **D38 (`setObstacles` samo oko promjene):** 13,93 → 4,87 ms, S = **2,86**, Δ = 65,1 %. Rasponi se ne preklapaju.
+- **D40 (gradijent i zidovi u jednom prolazu):** korak 4,75 → 4,37 ms, S = **1,09**, Δ = 7,9 %. Devet od deset pokretanja je ispod najbržeg starog (4,71); jedno je 4,87.
+- **S prema CPU-u sa 6 niti:** samo korak 14,3 → **15,5** (D40). Korak s preprekama 5,1 → **10,1** (D38); CPU `setObstacles` i dalje radi na cijeloj mreži, pa se to mora navesti uz ovaj broj.
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta; za D38 i D40 po 0 od 9 541 800 vrijednosti drugačije. `smoke_gpu_compare` kod 0 na oba puta (64³, 100 koraka: L1 najviše 3,2e-5 na kraju). Zgrada: L1 1,28e-6 na
+  10. koraku i 0,102 na 30. (ograničenje kao i prije).
+- **Zaključak:** oba dobitka vrijede i na PC-2, pa dijelove 2 (advekcija brzine) i 3 (sile) spajanja prolaza ima smisla probati.
+- **Nije izmjereno:** D38 i D40 na drugim mrežama i put `fragment` po protokolu na PC-2. S po mrežama iz pregleda PR-a #22 (`e4c497e`) nije u `perf/results.csv`, jer minimum i maksimum nisu sačuvani.
+
+### GPU-016: sile i zidovi u jednom prolazu (D41): ZADRŽATI
+
+- **Hipoteza:** kao GPU-013. Poslije pojačanja vrtloga poseban prolaz kroz cijelu mrežu mijenja samo zidove i porozne ćelije. Ako ćelija zida sama izračuna novu brzinu svojih otvorenih susjeda, taj prolaz otpada.
+- **Izmjena:** `confinement_solids.glsl` umjesto `confinement.glsl` + `solid_velocity.glsl`; formula je jednom napisana, u `confinement_rule.glsl`. Kad je `vorticityEps` = 0 ostaje stari način: `forces.glsl` bi za ćeliju zida računao
+  ventilatore i zaklon za do šest susjeda, a sve naše scene imaju pojačanje vrtloga.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`. Prije: `13d89dc`; sada: ova izmjena. `smoke_gpu_compare --samo gpu --koraci 60`, 10 krugova naizmjenično poslije zagrijavanja.
+
+| Slučaj, korak | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 4,37 (4,33 do 4,64) | 3,98 (3,94 do 4,18) | **1,10** | 8,9 % |
+| 128³, pomična prepreka | 2,93 (2,90 do 2,96) | 2,63 (2,62 do 2,65) | **1,11** | 10,2 % |
+
+- **Faza sile** (`--faze cekanje`, zgrada, po jedno pokretanje): 1,48 → 1,13 ms; ostale faze su iste do na šum.
+- **S prema CPU-u sa 6 niti** (ista sesija, CPU korak 68,37 (66,84 do 72,57) ms, `setObstacles` 25,52 ms): samo korak 15,7 → **17,2**, korak s preprekama 10,3 → **10,8** (CPU `setObstacles` radi na cijeloj mreži).
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije nego u odvojenim prolazima (pomične i porozne prepreke). Brzina namjerno umanjena za 1 % ne prođe (razlika 0,066 pri gustini 4,98). L1 prema CPU-u je
+  isti kao prije.
+- **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; tamo je provjerena samo tačnost na PC-2.
+
+### GPU-017: advekcija brzine i zidovi u jednom prolazu (D42): ZADRŽATI
+
+- **Hipoteza:** kao GPU-013 i GPU-016, za zadnji poseban prolaz u koraku. Dobitak može biti manji, jer ćelija zida mora za svakog otvorenog susjeda pratiti česticu unazad i interpolirati brzinu.
+- **Izmjena:** `advect_velocity_solids.glsl` umjesto `advect_velocity.glsl` + `solid_velocity.glsl`.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`. Prije: `641c2d2` (D41); sada: ova izmjena. `smoke_gpu_compare --samo gpu --koraci 60`, 10 krugova naizmjenično poslije zagrijavanja.
+
+| Slučaj, korak | Prije, ms (min do max) | Sada, ms (min do max) | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| zgrada | 3,99 (3,96 do 4,15) | 3,62 (3,59 do 3,64) | **1,10** | 9,4 % |
+| 128³, pomična prepreka | 2,64 (2,63 do 2,66) | 2,39 (2,37 do 2,43) | **1,10** | 9,5 % |
+
+- **S prema CPU-u sa 6 niti** (ista sesija, CPU korak 69,13 (68,41 do 73,63) ms, `setObstacles` 25,84 ms): samo korak 17,3 → **19,1**, korak s preprekama 10,7 → **11,3** (CPU `setObstacles` radi na cijeloj mreži).
+- **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije. Brzina namjerno umanjena za 1 % ne prođe. L1 prema CPU-u je isti kao prije.
+- **Zaključak:** bojazan da je praćenje unazad preskupo se na PC-2 nije potvrdila. Spajanje prolaza je ovim završeno (D40, D41, D42): korak zgrade na PC-2 je sa 4,75 (GPU-015, bez spajanja) došao na 3,62 ms, u različitim sesijama.
+- **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; na PC-2 mu je provjerena samo tačnost.
+
+### GPU-018: zgrada s ćelijom od 5 cm i provjera prozora na PC-2 (samo mjerenje)
+
+- **Pitanje (tačka 5 u PR-u #22):** stiže li mnogo finija mreža 30 koraka u sekundi? Procjena je bila oko 40 ms po koraku, prije D40 do D42.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`, kod `4c6071d` s privremenom izmjenom `buildingGrid(0.05f)` u `smoke_gpu_compare` (nije sačuvana). 480x128x384 = 23,6 miliona ćelija,
+  `--scena zgrada --koraci 30 --samo gpu`, 10 pokretanja poslije zagrijavanja:
+
+| | medijan, ms (min do max) |
+| :--- | ---: |
+| korak | 27,08 (26,56 do 27,74) |
+| `setObstacles` (prosjek 20 poziva) | 33,83 (32,97 do 38,26) |
+
+- **Zaključak:** 8 puta više ćelija, korak 7,5 puta duži nego u GPU-017. Za 30 koraka u sekundi ima 33,3 ms, pa za crtanje ostaje oko 6 ms, a dok se vrata kreću `setObstacles` sam potroši sve. Mreža je dobra za mjerenje, ne za prozor.
+- **Nije izmjereno:** CPU i S na toj mreži, zauzeće memorije kartice, tačnost prema CPU-u.
+- **Prozor zgrade** (`smoke_gpu_viz`, monitor oko 75 Hz, vsync, po jedno pokretanje): izvana i u hodniku 75 slika/s i 30,0 koraka/s. Jedan korak zato stoji na ekranu naizmjenično 2 i 3 slike (27 i 40 ms); smeta li to, nije ocijenjeno.
+  Protivpožarna vrata, 600 koraka po 1/30 s: u hodniku 1 415 dima kad se zatvore od 150. koraka, 9 217 kad su otvorena.
