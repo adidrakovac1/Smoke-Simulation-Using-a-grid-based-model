@@ -178,6 +178,8 @@ bool BuildingScene::Setup() {
 //   SMOKE_BUILDING_MEASURE=1  window densities are measured    SMOKE_BUILDING_PANEL=tab the panel is open, e.g. Izvori
 //   SMOKE_BUILDING_DRAG=frame,object,pixels   from that frame object n is dragged to the right, through the same code
 //                                             as the mouse
+//   SMOKE_BUILDING_FINE=1   the 0.067 m grid
+//   SMOKE_BUILDING_DUCT=1   the ventilation ducts exist from the start
 //   SMOKE_BUILDING_EDIT=1   adds, changes and removes objects of every kind and reports whether the solver followed
 void BuildingScene::ReadDemoSettings() {
     if (const char* v = std::getenv("SMOKE_BUILDING_VIEW")) {
@@ -185,6 +187,7 @@ void BuildingScene::ReadDemoSettings() {
         for (std::size_t n = 0; n < Places().size(); ++n)
             if (view == Places()[n].key) SetView(static_cast<int>(n));
     }
+    m_demoFine = std::getenv("SMOKE_BUILDING_FINE") != nullptr;
     if (std::getenv("SMOKE_BUILDING_SOLID")) SetWallsTransparent(false);
     if (const char* fans = std::getenv("SMOKE_BUILDING_FANS"); fans && std::atoi(fans) == 0)
         for (auto& o : m_objects) o->fan.enabled = false;
@@ -200,6 +203,11 @@ void BuildingScene::ReadDemoSettings() {
     if (const char* drag = std::getenv("SMOKE_BUILDING_DRAG")) std::sscanf(drag, "%d,%d,%f", &m_demoDrag, &m_demoObject, &m_demoPixels);
     m_measureWindow = std::getenv("SMOKE_BUILDING_MEASURE") != nullptr;
     if (const char* tab = std::getenv("SMOKE_BUILDING_PANEL")) m_forcedTab = tab;
+    if (std::getenv("SMOKE_BUILDING_DUCT")) {
+        m_building.ventilation.on = true;
+        m_fixedDirty              = true;
+        RebuildDucts();
+    }
     if (std::getenv("SMOKE_BUILDING_EDIT")) CheckEditing();
     if (std::getenv("SMOKE_BUILDING_CLOSED"))
         for (DoorState& door : m_doorStates) door.open = door.goal = 0.0f;
@@ -294,6 +302,37 @@ void BuildingScene::LoadMeshes() {
         glass[w.storey].Add(lo, hi);
     }
     for (int s = 0; s < 2; ++s) m_glass[s] = glass[s].Build("BuildingGlass");
+    m_ductBars.mesh = ground.Build("BuildingGrilles");  // replaced by RebuildDucts
+    add(m_ductBars, m_ductBars.mesh.get(), "mat_building_grille", {0.72f, 0.74f, 0.77f});
+    RebuildDucts();
+}
+
+void BuildingScene::RebuildDucts() {
+    const Ventilation& v = m_building.ventilation;
+    Soup bars;
+    bool any = false;
+    for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
+        const Duct& d = buildingDucts()[n];
+        Soup metal;
+        for (const Block& b : buildingDuctBlocks(v, n)) metal.Add(b.lo, b.hi);
+        m_ducts[n] = metal.Build("BuildingDuct");
+        const float y0 = d.lo.y - kDuctWall - 0.03f, y1 = d.lo.y - kDuctWall + 0.02f;
+        for (std::size_t g = 0; g < d.grilles.size(); ++g) {
+            if (!v.open[n][g]) continue;
+            any = true;
+            const float a = d.grilles[g].from, b = d.grilles[g].to, rim = 0.05f;
+            bars.Add({a - rim, y0, d.lo.z - rim}, {b + rim, y1, d.lo.z});  // the frame, then the bars across the duct
+            bars.Add({a - rim, y0, d.hi.z}, {b + rim, y1, d.hi.z + rim});
+            bars.Add({a - rim, y0, d.lo.z}, {a, y1, d.hi.z});
+            bars.Add({b, y0, d.lo.z}, {b + rim, y1, d.hi.z});
+            for (float x = a + 0.1f; x < b - 0.05f; x += 0.1f) bars.Add({x - 0.01f, y0, d.lo.z}, {x + 0.01f, y1, d.hi.z});
+        }
+    }
+    if (any) {
+        m_ductBars.mesh = bars.Build("BuildingGrilles");
+        GetObject(m_ductBars.item).meshMulti = m_ductBars.mesh.get();
+    }
+    GetObject(m_ductBars.item).flags.visible = any && v.on;
 }
 
 // The rooms of scenes/Building.cpp with the furniture models of the house. Everything stands right at the walls: a gap
@@ -452,6 +491,8 @@ void BuildingScene::ApplyResolution(int choice) {
     const float before = CellSize();
     m_resolution = std::clamp(choice, 0, 1);
     m_solver->resize(buildingGrid(kCells[m_resolution]));
+    smoke::gpuSceneSettings().pressure.cycles = buildingCycles(m_solver->gridSize());
+    spdlog::info("[BuildingScene] cells of {:.3f} m, {} multigrid cycles per step", CellSize(), smoke::gpuSceneSettings().pressure.cycles);
     m_solver->params().buoyancyBeta *= before / CellSize();
     for (auto& o : m_objects) o->source.Restart();
     m_reading = m_readingPeak = {};
@@ -504,6 +545,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     glm::vec3 moveDirection{0.0f};
     UpdateStandardCameraAndPlayer(deltaTime, input, m_cameraAnchor, moveDirection, 0.0f);
     ++m_frame;
+    if (m_demoFine && m_frame == 1) ApplyResolution(1);  // not in Setup: the settings of the scene are active only from here on
     if (m_demoDrag > 0) DemoDrag();
     else if (m_demoDt <= 0.0f) HandleMouse(input);  // a measurement must not depend on where the mouse is
     if (input.IsKeyPressed(GLFW_KEY_F12) && m_screenshotCountdown == 0) m_screenshotCountdown = 2;
@@ -624,6 +666,10 @@ void BuildingScene::DrawOverlays() {
             if (isWall(key.first) && key.second <= m_topStorey) draw(mesh.mesh.get(), mesh.colour, key.first == Part::InnerWall ? 0.16f : 0.09f);
     for (std::size_t s = 0; s < 2; ++s)
         if (!m_building.windowsOpen[s] && static_cast<int>(s) <= m_topStorey) draw(m_glass[s].get(), {0.55f, 0.80f, 1.0f}, 0.25f);
+    if (m_building.ventilation.on) {
+        draw(m_ducts[0].get(), {0.95f, 0.62f, 0.35f}, 0.22f);  // supply: from the fire
+        draw(m_ducts[1].get(), {0.45f, 0.65f, 0.90f}, 0.22f);  // return
+    }
     for (int n = 0; n < static_cast<int>(m_objects.size()); ++n) {
         Object& o = *m_objects[static_cast<std::size_t>(n)];
         if (IsHidden(o)) continue;

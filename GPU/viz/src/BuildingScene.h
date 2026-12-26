@@ -102,6 +102,7 @@ private:
     void  AdvanceFrame(float deltaTime);  ///< the simulated time of this picture
     void  Reset();
     void  MeasureWindow();
+    void  RebuildDucts();  ///< the picture of the ducts, after a grille has changed
     void  LogZones() const;
     float CellSize() const;
 
@@ -113,6 +114,7 @@ private:
     void DrawPlaces();
     void DrawBuildingTab();
     void DrawDoors();
+    void DrawVentilation();
     void DrawFurnitureTab();
     void DrawSourcesTab();
     void DrawSpeed();
@@ -171,6 +173,8 @@ private:
     };
     std::map<std::pair<smoke::scenes::Part, int>, PartMesh> m_parts;  // part, storey (2 = roof)
     PartMesh                                m_ground;
+    std::shared_ptr<Mesh>                   m_ducts[2];    // D43, drawn see-through, so that the smoke inside is visible
+    PartMesh                                m_ductBars;    // the bars of the grilles; thinner than a cell, only drawn
     std::vector<std::array<PartMesh, 4>>    m_doors;  // as buildingDoors(): frame, panels, metal, casing
     int                                     m_topStorey = 2;  // nothing above it is drawn: 0 or 1 in a view from above
     std::shared_ptr<Mesh>                   m_glass[2];  // per storey
@@ -199,6 +203,7 @@ private:
 
     // Unattended checks
     int  m_frame = 0, m_demoDoor = 0, m_demoDrag = 0, m_demoObject = 0;
+    bool                m_demoFine  = false; // SMOKE_BUILDING_FINE
     int                 m_demoAir   = 0;     // SMOKE_BUILDING_AIR
     float     m_demoPixels = 200.0f;
     glm::vec2 m_demoMouse{0.0f};

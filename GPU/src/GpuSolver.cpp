@@ -849,6 +849,8 @@ DensityView GpuSolver::density() const {
     return view;
 }
 
+void GpuSolver::downloadVelocity(std::vector<float>& out) const { impl_->f->velocity.download(out); }
+
 // Same formulas as computeDiagnostics on the CPU (Solver/src/DiagnosticsCompute.cpp).
 Diagnostics GpuSolver::diagnostics() const {
     const Impl& s = *impl_;

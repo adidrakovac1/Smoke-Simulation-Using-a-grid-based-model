@@ -136,6 +136,16 @@ if(MINGW)
   target_link_options(smoke_gpu_pressure PRIVATE -static)
 endif()
 
+# --- D43: smoke_gpu_duct ------------------------------------------------------------------------------------
+# Flow in the ventilation ducts of the building: is it the same in every section, does the duct leak?
+add_executable(smoke_gpu_duct apps/gpu_duct/main.cpp scenes/Building.cpp ${SMOKE_REPO_ROOT}/Solver/src/Voxelizer.cpp)
+target_include_directories(smoke_gpu_duct PRIVATE scenes)
+target_link_libraries(smoke_gpu_duct PRIVATE smoke_gpu)
+smoke_gpu_set_warnings(smoke_gpu_duct)
+if(MINGW)
+  target_link_options(smoke_gpu_duct PRIVATE -static)
+endif()
+
 # --- G4: smoke_gpu_viz --------------------------------------------------------------------------------------
 # The scenes of the CPU visualization (Integration/, read only) compiled a second time, against
 # viz/include/smoke/SmokeSolver.h: the same class name and methods, but the work goes to GpuSolver. viz/include comes

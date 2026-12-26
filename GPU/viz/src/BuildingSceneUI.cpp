@@ -133,6 +133,8 @@ void BuildingScene::DrawBuildingTab() {
     if (ImGui::Checkbox("Prozori u prizemlju otvoreni", &m_building.windowsOpen[0])) m_fixedDirty = true;
     if (ImGui::Checkbox("Prozori na spratu otvoreni", &m_building.windowsOpen[1])) m_fixedDirty = true;
 
+    DrawVentilation();
+
     if (ImGui::Button("Provjetri sobu")) AirRoom();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Soba koju gledas, inace ona s prvim izvorom: otvori vrata i prozore na tom spratu\n"
@@ -157,6 +159,28 @@ void BuildingScene::DrawBuildingTab() {
     if (!m_measureWindow) return;
     ImGui::Text("Gustina  soba %.3f  ->  otvor %.3f  ->  vani %.3f", m_reading.inside, m_reading.opening, m_reading.outside);
     ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_readingPeak.inside, m_readingPeak.opening, m_readingPeak.outside);
+}
+
+// D43. A closed grille is a solid cell like the rest of the duct.
+void BuildingScene::DrawVentilation() {
+    ImGui::SeparatorText("Ventilacija (kvacica = otvorena resetka)");
+    Ventilation& v = m_building.ventilation;
+    bool changed = ImGui::Checkbox("Kanali pod plafonom prizemlja", &v.on);
+    ImGui::BeginDisabled(!v.on);
+    for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
+        ImGui::PushID(static_cast<int>(n));
+        ImGui::Text("%-7s", buildingDucts()[n].name);
+        for (std::size_t g = 0; g < 3; ++g) {
+            ImGui::SameLine();
+            changed = ImGui::Checkbox(buildingDucts()[n].grilles[g].name, &v.open[n][g]) || changed;
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("Kanal jos nema svoj ventilator: zrak kroz njega tjera samo uzgon.");
+    if (!changed) return;
+    m_fixedDirty = true;
+    RebuildDucts();
 }
 
 // A tick means open. The door slides there while the simulation runs.

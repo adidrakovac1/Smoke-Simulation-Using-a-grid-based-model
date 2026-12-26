@@ -16,6 +16,7 @@
 #include "smokegpu/StageTiming.h"
 
 #include <memory>
+#include <vector>
 
 namespace smoke::gpu {
 
@@ -99,6 +100,9 @@ public:
     unsigned colourTexture() const;
     /// Copies the density to host memory (waits for the GPU). Only for numbers and tests, not for drawing.
     DensityView density() const;
+    /// Copies the velocity to host memory, for tests (slow): x, y, z and one unused number per cell, in cells/s, with the
+    /// ghost layer: cell (i, j, k) is number i + (nx + 2) * (j + (ny + 2) * k).
+    void downloadVelocity(std::vector<float>& out) const;
     /// Copies all fields to host memory and computes the same numbers as the CPU solver. Slow, on demand.
     Diagnostics diagnostics() const;
 

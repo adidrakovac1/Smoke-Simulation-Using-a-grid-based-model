@@ -471,8 +471,45 @@ GPU/
   apps/gpu_check/           smoke_gpu_check (G0)
   apps/gpu_compare/         smoke_gpu_compare (G3)
   apps/gpu_pressure/        smoke_gpu_pressure (G5): greška prema vremenu za rješavače pritiska
+  apps/gpu_duct/            smoke_gpu_duct (D43): protok i dim kroz ventilacioni kanal
   scenes/                   Building: opis zgrade (D31), za sliku i za mjerenja
   viz/                      smoke_gpu_viz (G4): zamjene za tri headera, crtanje dima u boji (shaders/), main.cpp i
                             zgrada: BuildingScene, BuildingObjects (predmeti i miš), BuildingSceneUI (panel)
   metal/                    bilješka zašto se Metal ne koristi (D29)
 ```
+
+## 13. Ventilacioni kanal (D43)
+
+**Stanje:** urađen je korak 1, kanal i rešetke. Slijede ventilator u kanalu i trenje, hlađenje dima i zaklopka, pa panel i mjerenje koraka. Do tada zrak kroz kanal u prozoru tjera samo uzgon.
+
+**Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba: **dovod** iz kuhinje (požar) preko dnevne u ostavu i **povrat** nazad. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Svaki ima po jednu
+rešetku (otvor u dnu, 1,2 x 0,6 m) u sve tri sobe; one u dnevnoj su na početku zatvorene. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
+
+**Zašto dva.** Zrak je u modelu nestišljiv (div u = 0), pa u zatvorenu sobu ne može ući ako nema kuda izaći. Procjepi oko vrata ne pomažu: kroz njih ide dim, ali ne i protok zraka (D35). Izmjereno: kad se povrat zatvori, kroz
+dovod ostane 0,1 % protoka.
+
+**Kako je povezano.** `buildingObstacles` prvo iskopa zrak kanala kroz zidove, pa oko njega upiše lim kao obične čvrste ćelije; solver o kanalu ne zna ništa posebno. Sve mjere su umnošci od 0,2 m, pa padaju na cijele ćelije i na 0,1 i na
+0,067 m. Kanal je zadano isključen, pa se brojevi mjernih programa ne mijenjaju (provjereno: `smoke_gpu_compare --scena zgrada` daje iste brojeve kao prije).
+
+**U prozoru:** tab `Zgrada`, `Ventilacija`: kvačica za kanale i po jedna za svaku rešetku. Dovod je narandžast, povrat plav, oba su providna da se vidi dim u njima. Bez miša: `SMOKE_BUILDING_DUCT=1`.
+
+**Provjera: `smoke_gpu_duct`** (`--celija`, `--koraci`, `--sve da` za sve rješavače, `--profil da`). Sva vrata i prozori su zatvoreni, a zrak gura običan `SmokeFan` od 3 m/s u dovodu. PC-1, put `fragment`, 900 koraka po 1/30 s, prosjek druge polovine:
+
+| Mreža i pritisak | Dovod, m³/s | Povrat, m³/s | Razlika | Raspon duž mirnog dijela dovoda |
+| :--- | ---: | ---: | ---: | ---: |
+| 0,1 m, multigrid 1 ciklus (prozor) | 0,4906 | -0,4953 | 0,95 % | 0,18 % |
+| 0,1 m, multigrid 8 ciklusa | 0,4920 | -0,4941 | 0,43 % | 0,16 % |
+| 0,1 m, SOR 6 iteracija | 0,4757 | -0,5280 | **11 %** | 0,10 % |
+| 0,1 m, SOR 40 iteracija | 0,4893 | -0,4900 | 0,14 % | 0,46 % |
+| 0,067 m, multigrid 2 ciklusa (prozor) | 0,4791 | -0,4704 | 1,83 % | 1,25 % |
+
+- **Granica je 5 %** (naš izbor) za razliku dovoda i povrata i za mirni dio kanala. Mirni dio je bar 1 m od rešetki i od krajeva ventilatora. Duž cijelog kanala raspon je 5 do 7 %: na krajevima ventilatora sila naglo počinje i prestaje, a
+  na mreži gdje je brzina u sredini ćelije projekcija tu ne ukloni svu divergenciju. Više ciklusa to ne popravlja.
+- **Zašto prosjek:** u jednom trenutku se dovod i povrat razlikuju i do 12 %, jer se zrak u sobama vrtloži.
+- **SOR sa 6 iteracija nije dovoljan** za dug, uzak kanal. Zgrada s kanalom treba ostati na multigridu.
+- **Dim** (sve zatvoreno, 900 koraka, zbir gustine u ostavi): 29,6 s kanalom i 0 bez njega; na 0,067 m 26,6 i 0. U dnevnoj, kroz koju kanal samo prolazi, je tačno 0.
+- **Geometrija:** zatvoren kanal nema rupa, a svaka rešetka vodi samo u svoju sobu (obilazak ćelija).
+
+**Greška nađena usput: zgrada na 0,067 m je bila nestabilna.** S jednim ciklusom multigrida brzina zraka je do 30. koraka skočila na 31 m/s umjesto oko 7, i **bez kanala**; s kanalom na 77 m/s. S dva ciklusa je mirno (1 200 koraka, najviše 7,9 m/s), pa
+prozor na toj mreži sada sam uzme 2 ciklusa (`buildingCycles`). Dva predkoraka zaglađivanja ne pomažu; jedan ciklus s četiri završna pomaže, ali nije mjeren dalje. Uzrok nije ispitan. Mreža od 0,1 m nije imala grešku.
+Mjerenja na finijoj mreži (GPU-018) koriste SOR, pa ih ovo ne dira.

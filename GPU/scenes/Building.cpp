@@ -172,6 +172,14 @@ void fill(ObstacleGrid& grid, const Vec3& lo, const Vec3& hi, bool moving = fals
             }
 }
 
+// The ducts go through walls that are already there: first the air inside, then the sheet metal around it.
+void addDucts(const Ventilation& ventilation, ObstacleGrid& grid) {
+    for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
+        fill(grid, buildingDucts()[n].lo, buildingDucts()[n].hi, false, CellType::Fluid);
+        for (const Block& b : buildingDuctBlocks(ventilation, n)) fill(grid, b.lo, b.hi);
+    }
+}
+
 // The kitchen fire, a smouldering heap in the store, a burning desk in the office upstairs. The rates are chosen by
 // eye, like those of the house (D22).
 constexpr std::array<SourcePlace, 3> kSources{SourcePlace{{-9.0f, 0.5f, -5.4f}, 0.50f, 25.0f, 40.0f},
@@ -183,6 +191,35 @@ constexpr std::array<SourcePlace, 3> kSources{SourcePlace{{-9.0f, 0.5f, -5.4f}, 
 const std::vector<Block>& buildingBlocks() {
     static const std::vector<Block> blocks = makeBlocks();
     return blocks;
+}
+
+// Every coordinate is a multiple of 0.2 m, so the ducts fall on whole cells of both grids (0.1 m and 1/15 m). The openings of
+// the two ducts in one room are apart, or the air would go from one straight into the other.
+const std::array<Duct, 2>& buildingDucts() {
+    static const std::array<Duct, 2> ducts{
+        Duct{"Dovod", {-8.0f, 2.4f, -5.6f}, {8.4f, kClear, -5.0f}, 1,
+             {Grille{"Kuhinja", -7.8f, -6.6f}, Grille{"Dnevna", 1.0f, 2.2f}, Grille{"Ostava", 7.0f, 8.2f}}},
+        Duct{"Povrat", {-5.4f, 2.4f, -7.6f}, {6.6f, kClear, -7.0f}, -1,
+             {Grille{"Kuhinja", -5.2f, -4.0f}, Grille{"Dnevna", -2.2f, -1.0f}, Grille{"Ostava", 5.2f, 6.4f}}}};
+    return ducts;
+}
+
+std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_t duct) {
+    std::vector<Block> b;
+    const Duct& d = buildingDucts()[duct];
+    const Vec3  lo{d.lo.x - kDuctWall, d.lo.y - kDuctWall, d.lo.z - kDuctWall}, hi{d.hi.x + kDuctWall, d.hi.y, d.hi.z + kDuctWall};
+    b.push_back({Part::Duct, lo, {hi.x, hi.y, d.lo.z}});  // sides
+    b.push_back({Part::Duct, {lo.x, lo.y, d.hi.z}, hi});
+    b.push_back({Part::Duct, {lo.x, lo.y, d.lo.z}, {d.lo.x, hi.y, d.hi.z}});  // ends
+    b.push_back({Part::Duct, {d.hi.x, lo.y, d.lo.z}, {hi.x, hi.y, d.hi.z}});
+    float from = d.lo.x;  // the bottom, between the open grilles
+    for (std::size_t g = 0; g < d.grilles.size(); ++g) {
+        if (!ventilation.open[duct][g]) continue;
+        b.push_back({Part::Duct, {from, lo.y, d.lo.z}, {d.grilles[g].from, d.lo.y, d.hi.z}});
+        from = d.grilles[g].to;
+    }
+    b.push_back({Part::Duct, {from, lo.y, d.lo.z}, {d.hi.x, d.lo.y, d.hi.z}});
+    return b;
 }
 
 const std::vector<Window>& buildingWindows() {
@@ -230,6 +267,8 @@ GridSize buildingGrid(float cell) {
     const auto cells = [cell](float metres) { return static_cast<int>(std::lround(metres / cell)); };
     return {cells(kBuildingBoxSize.x), cells(kBuildingBoxSize.y), cells(kBuildingBoxSize.z)};
 }
+
+int buildingCycles(const GridSize& grid) { return cellSize(grid) > 0.099f ? 1 : 2; }
 
 void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParams& p) {
     const float h = cellSize(grid);
@@ -283,6 +322,7 @@ void buildingObstacles(const BuildingState& state, const GridSize& grid, Obstacl
         if (b.part != Part::Rail && b.part != Part::Floor && (furniture || !isFurniture(b.part))) fill(out, b.lo, b.hi);
     for (const Window& w : buildingWindows())
         if (!state.windowsOpen[static_cast<std::size_t>(w.storey)]) fill(out, w.lo, w.hi);
+    if (state.ventilation.on) addDucts(state.ventilation, out);
 }
 
 void addBuildingDoor(const BuildingState& state, float doorVelocity, ObstacleGrid& grid) {

@@ -5,6 +5,7 @@
 #include "smoke/SmokeParams.h"
 
 #include <array>
+#include <cstddef>
 #include <vector>
 
 namespace smoke::scenes {
@@ -40,7 +41,8 @@ enum class Part {
     Wood,       ///< furniture
     Fabric,
     Appliance,
-    Rail        ///< only drawn: thinner than a cell
+    Rail,       ///< only drawn: thinner than a cell
+    Duct        ///< sheet metal of the ventilation, see buildingDucts()
 };
 
 struct Block {
@@ -53,6 +55,30 @@ struct Window {
     int  storey;  ///< 0 or 1
 };
 
+/// The ventilation of the ground floor (D43): two straight ducts under the ceiling, from the burning kitchen over the living
+/// room to the store (supply) and back (return). Two, because the air is incompressible: a room with closed doors and
+/// windows takes in only as much air as it can give back. They cross the walls between the rooms, away from every door.
+struct Grille {
+    const char* name;
+    float       from, to;  ///< the opening in the bottom of the duct, along x, as wide as the duct
+};
+struct Duct {
+    const char*           name;
+    Vec3                  lo, hi;    ///< the air inside; the ceiling is its top
+    int                   flow;      ///< +1 = along +x, -1 = along -x
+    std::array<Grille, 3> grilles;   ///< kitchen, living room, store
+};
+inline constexpr float kDuctWall = 0.2f;  ///< metres: two cells, as every wall
+const std::array<Duct, 2>& buildingDucts();
+
+struct Ventilation {
+    bool on = false;  ///< the ducts exist; off for the measuring programs, so that their numbers stay comparable
+    /// Per duct and grille, true = open. The living room is only passed through at the start.
+    std::array<std::array<bool, 3>, 2> open{{{true, false, true}, {true, false, true}}};
+};
+/// The sheet metal of one duct, closed grilles included: what the solver sees as solid and what is drawn.
+std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_t duct);
+
 /// Everything that can change while the scene runs.
 struct BuildingState {
     std::array<bool, 2> windowsOpen{false, true};  ///< per storey; the main door is always open
@@ -60,6 +86,7 @@ struct BuildingState {
     float               doorGoal = 1.0f;           ///< it slides towards this
     std::array<bool, 3> sources{true, true, false};
     std::array<bool, 2> fans{true, true};
+    Ventilation         ventilation;
 };
 
 struct SourcePlace {
@@ -89,6 +116,9 @@ void buildingInside(int storey, Vec3& from, Vec3& to);
 Block buildingDoor(const BuildingState& state);
 
 GridSize buildingGrid(float cellMetres);
+/// Multigrid cycles per step that this building needs: 1 on the 0.1 m grid, 2 on a finer one. With 1 the finer grid is unstable:
+/// the air reaches 30 m/s and more within 60 steps, with or without the ducts (GPU/README.md, section 13).
+int buildingCycles(const GridSize& grid);
 /// Solver settings and sources, fans for this state. The pressure solver is the one of the visualization (D20).
 void buildingParams(const BuildingState& state, const GridSize& grid, SmokeParams& params);
 /// Everything except the door; without furniture only the building itself.
