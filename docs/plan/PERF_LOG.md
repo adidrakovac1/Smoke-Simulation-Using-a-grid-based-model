@@ -1702,3 +1702,19 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Tačnost:** `smoke_gpu_check` kod 0 na oba puta, 0 od 9 541 800 vrijednosti drugačije. Brzina namjerno umanjena za 1 % ne prođe. L1 prema CPU-u je isti kao prije.
 - **Zaključak:** bojazan da je praćenje unazad preskupo se na PC-2 nije potvrdila. Spajanje prolaza je ovim završeno (D40, D41, D42): korak zgrade na PC-2 je sa 4,75 (GPU-015, bez spajanja) došao na 3,62 ms, u različitim sesijama.
 - **Nije izmjereno:** PC-1 (M4) i put `fragment` po protokolu; na PC-2 mu je provjerena samo tačnost.
+
+### GPU-018: zgrada s ćelijom od 5 cm i provjera prozora na PC-2 (samo mjerenje)
+
+- **Pitanje (tačka 5 u PR-u #22):** stiže li mnogo finija mreža 30 koraka u sekundi? Procjena je bila oko 40 ms po koraku, prije D40 do D42.
+- **Mjerenje:** 2026-12-26 / Ermin (Claude CLI) / PC-2 (kao GPU-015), put `compute`, kod `4c6071d` s privremenom izmjenom `buildingGrid(0.05f)` u `smoke_gpu_compare` (nije sačuvana). 480x128x384 = 23,6 miliona ćelija,
+  `--scena zgrada --koraci 30 --samo gpu`, 10 pokretanja poslije zagrijavanja:
+
+| | medijan, ms (min do max) |
+| :--- | ---: |
+| korak | 27,08 (26,56 do 27,74) |
+| `setObstacles` (prosjek 20 poziva) | 33,83 (32,97 do 38,26) |
+
+- **Zaključak:** 8 puta više ćelija, korak 7,5 puta duži nego u GPU-017. Za 30 koraka u sekundi ima 33,3 ms, pa za crtanje ostaje oko 6 ms, a dok se vrata kreću `setObstacles` sam potroši sve. Mreža je dobra za mjerenje, ne za prozor.
+- **Nije izmjereno:** CPU i S na toj mreži, zauzeće memorije kartice, tačnost prema CPU-u.
+- **Prozor zgrade** (`smoke_gpu_viz`, monitor oko 75 Hz, vsync, po jedno pokretanje): izvana i u hodniku 75 slika/s i 30,0 koraka/s. Jedan korak zato stoji na ekranu naizmjenično 2 i 3 slike (27 i 40 ms); smeta li to, nije ocijenjeno.
+  Protivpožarna vrata, 600 koraka po 1/30 s: u hodniku 1 415 dima kad se zatvore od 150. koraka, 9 217 kad su otvorena.

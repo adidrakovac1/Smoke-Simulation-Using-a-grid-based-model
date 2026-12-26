@@ -437,7 +437,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 8. ~~Stalan `dt` u prozoru zgrade~~ uvedeno: 1/30 s (D39). Ostaje da se na računaru s više od 30 FPS vidi trza li kretanje; ako trza, prelivati gustinu između dva koraka (tačka 4).
 
 9. **Mnogo finija mreža na Windowsu (opcija, nije odlučeno).** Ćelija od 0,05 m, 480x128x384, oko 24 miliona ćelija, 8 puta više nego sada. Pokazala bi šta GPU može, a CPU ne. Računica, nije izmjereno: korak oko 40 ms
-   ako vrijeme raste s brojem ćelija (4,81 ms na RTX 4060 Ti), CPU oko 0,56 s, i oko 2 GB memorije kartice. Protiv: vjerovatno ne bi stizala 30 koraka u sekundi. Prvo sačekati mjerenja za D40.
+   ako vrijeme raste s brojem ćelija (4,81 ms na RTX 4060 Ti), CPU oko 0,56 s, i oko 2 GB memorije kartice. Protiv: vjerovatno ne bi stizala 30 koraka u sekundi. **Izmjereno 2026-12-26 (GPU-018):** korak 27,08 ms, `setObstacles` 33,83 ms; dobra za mjerenje, a za prozor ostaje premalo vremena za crtanje.
 10. **Količina dima se ne čuva (opcija, nije odlučeno; GPU-014).** S ugašenim izvorima i jakim ventilatorom dima je poslije 20 s 8,7 % više. Uzrok nije pritisak, nego vjerovatno advekcija, koja uzima vrijednosti iz prethodnog položaja i ne
    garantuje isti zbir; CPU ima istu formulu. Mogućnosti: navesti kao ograničenje (prijedlog), ili poslije koraka pomnožiti gustinu tako da zbir ostane isti (samo GPU, mijenja rezultat i traži zbir cijelog polja u svakom koraku).
 
@@ -449,7 +449,7 @@ i procjep od 0,2 cm puštao oko 60 % dima otvorenih vrata (35 906), i kad se brz
 
 ### Šta treba provjeriti na Windowsu (PC-2)
 
-Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Ostaje: miš, svih 13 vrata, pogled odozgo, promjena veličine prozora, finija mreža i unos mjerenja.
+Ermin je 2026-12-24 potvrdio tačke 1, 2 i 4 i izmjerio S i faze. Dana 2026-12-26 su provjereni i vučenje (kroz `SMOKE_BUILDING_DRAG`), protivpožarna vrata, sva vrata zatvorena, pogled odozgo za oba sprata, promjena veličine prozora i korak na finijoj mreži (GPU-018). Ostaje: pravi miš, svaka vrata posebno, crtanje na finijoj mreži i trza li dim na 75 Hz.
 
 1. `smoke_gpu_check` završi s kodom 0 i ispiše oba puta (`compute` i `fragment`).
 2. `smoke_gpu_compare --put compute` i `--put fragment`: relativna L1 razlika reda 1e-5, kao na PC-1, bez NaN.
