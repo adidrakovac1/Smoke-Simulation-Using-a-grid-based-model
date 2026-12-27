@@ -19,8 +19,8 @@ struct GlInfo {
 /// An OpenGL context without a visible window, for programs that only compute (checks, tests, benchmarks).
 /// The visualization (later, G4 in GPU/README.md) uses the Renderer's window and context instead.
 ///
-/// create() first asks for OpenGL 4.6 down to 4.3 (compute shaders). If none of these exists (macOS stops at
-/// 4.1), it still opens the highest older version, only to report it in info(); compute is then false.
+/// create() takes the highest version from OpenGL 4.6 down to 4.1. From 4.3 on the compute path is available;
+/// with 4.1 and 4.2 (macOS stops at 4.1) the fragment path is used and info().compute is false (D29).
 class GpuContext {
 public:
     GpuContext() = default;
@@ -29,8 +29,8 @@ public:
     GpuContext& operator=(const GpuContext&) = delete;
 
     /// Creates the context and makes it current on this thread. Returns false if no OpenGL context at all
-    /// could be created (error explains why). A true result with info().compute == false means "OpenGL works,
-    /// but without compute shaders".
+    /// could be created (error explains why). A true result means OpenGL 4.1+,
+    /// so at least the fragment path can run.
     bool create(std::string& error);
 
     const GlInfo& info() const { return info_; }

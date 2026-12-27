@@ -94,10 +94,10 @@ zaključci su opisani u [`docs/plan/PROFILE.md`](docs/plan/PROFILE.md) i [`docs/
 | Folder | Šta je |
 | :--- | :--- |
 | `Solver/` | **Naš kod, CPU implementacija**: simulacija dima. Samostalan CMake projekat, bez OpenGL-a; gradi se bez renderera i bez interneta. [`Solver/README.md`](Solver/README.md) |
-| `GPU/` | GPU implementacija iste simulacije (OpenGL 4.3 compute, odluka D28), idući dio projekta. Zaseban CMake projekat, gradi se i pokreće odvojeno od CPU dijela; urađeni su G0 i G1, faze simulacije još nisu napisane. [`GPU/README.md`](GPU/README.md) |
+| `GPU/` | GPU implementacija iste simulacije (OpenGL: compute shaderi, na macOS-u fragment shaderi; odluke D28 i D29), idući dio projekta. Zaseban CMake projekat, gradi se i pokreće odvojeno od CPU dijela; sve faze simulacije rade na GPU-u, a scena kuće ima GPU verziju (`smoke_gpu_viz`). [`GPU/README.md`](GPU/README.md) |
 | `Integration/` | Spoj Solvera i Renderera: ray marching dima, prepreke iz `.obj` fajlova, scena kuće. [`Integration/README.md`](Integration/README.md) |
 | `Renderer/` | OpenGL forward renderer prethodnog tima (tuđi kod; mijenja se samo po popisu u `docs/plan/ARCHITECTURE.md`, odjeljak 6). [`Renderer/README.md`](Renderer/README.md) |
-| `docs/` | Literatura (PDF), Windows uputstvo, prezentacija i planovi u [`docs/plan/`](docs/plan/README.md). |
+| `docs/` | Literatura (`CPU_literatura/`, `GPU_literatura/`), Windows uputstvo, prezentacija i planovi u [`docs/plan/`](docs/plan/README.md). |
 | `perf/` | Mjerenja: `results.csv`, runde, uProf izvještaji (`perf/uprof/report_v2.html`). |
 | `tools/` | Python skripte: modeli kuće i testnih prepreka, uProf izvještaji. |
 
@@ -105,7 +105,7 @@ zaključci su opisani u [`docs/plan/PROFILE.md`](docs/plan/PROFILE.md) i [`docs/
 
 Postoje **dvije odvojene gradnje** CPU dijela (ispod). GPU dio je **treća, potpuno odvojena gradnja**:
 `cmake -S GPU -B GPU/build`, pa `GPU/build/smoke_gpu_check` provjeri da li računar može pokrenuti GPU dio
-(treba OpenGL 4.3, pa na macOS-u ne radi). Uputstvo: [`GPU/README.md`](GPU/README.md), odjeljak 2.
+(OpenGL 4.3 na Windowsu i Linuxu, 4.1 na macOS-u). Uputstvo: [`GPU/README.md`](GPU/README.md), odjeljak 2.
 
 | Gradnja | Komanda (`-S`) | Šta daje | Treba li internet |
 | :--- | :--- | :--- | :--- |

@@ -26,7 +26,7 @@ PRVO PROČITAJ (redom):
    (OPTIMIZATION.md se još ne primjenjuje, ali serijski kod mora biti pisan tako da ga ne koči;
    pogledaj i lab u docs/reference/PRS_Vektorizacija/)
 3. docs/Simulacije dima, grid model, nasa zamisao.pdf (naš planski dokument)
-4. literaturu u docs/: Stable Fluids, Real-Time Fluid Dynamics for Games, Visual Simulation of
+4. literaturu u docs/CPU_literatura/ (za GPU: docs/GPU_literatura/README.md): Stable Fluids, Real-Time Fluid Dynamics for Games, Visual Simulation of
    Smoke (najvažnije); ostale po potrebi
 5. Solver/README.md i cijeli Solver/ (skelet već postoji i gradi se; plan se oslanja na njega i ne
    prepravlja strukturu bez razloga; ako nađeš grešku u njemu, prijavi je)

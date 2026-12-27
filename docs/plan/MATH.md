@@ -1,16 +1,16 @@
 # MATH: šta simulacija računa i zašto
 
 Ovaj dokument objašnjava matematiku jednog koraka simulacije, redom kojim se izvršava u
-kodu. Služi da se razumije šta se piše, ne samo kako. Formule slijede literaturu iz `docs/`.
+kodu. Služi da se razumije šta se piše, ne samo kako. Formule slijede literaturu iz `docs/CPU_literatura/`.
 Gdje se pozivamo na rad, navedeno je koji je; **konstante i tačne diskretizacije tek
 provjeravamo u izvornim člancima prilikom implementacije**, i nijedna vrijednost ovdje
 nije izmišljena.
 
-Literatura (sve u `docs/`):
+Literatura (CPU radovi su u `docs/CPU_literatura/`, GPU radovi u `docs/GPU_literatura/`):
 - **[Stam99]** Stable Fluids (`stable_fluids.pdf`): semi-Lagrangian advekcija i projekcija.
 - **[Stam03]** Real-Time Fluid Dynamics for Games (`Real-Time Fluid Dynamics for Games.pdf`): kratki C kod, 2D, `set_bnd`, `project`, `advect`.
 - **[Fedkiw01]** Visual Simulation of Smoke (`Visual Simulation of Smoke.pdf`): uzgon, temperatura, vorticity confinement, 3D.
-- **[Harris04]**, **[Crane07]**: GPU Gems (poglavlja 38 i 30), za kasniju GPU fazu i za crtanje volumena.
+- **[Harris04]**, **[Crane07]**: GPU Gems (poglavlja 38 i 30), za GPU fazu i za crtanje volumena; ostali GPU radovi: [`GPU_literatura/README.md`](../GPU_literatura/README.md).
 - **[Amdahl67]**: za analizu ubrzanja.
 
 ---

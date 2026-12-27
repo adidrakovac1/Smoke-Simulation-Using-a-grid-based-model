@@ -21,6 +21,8 @@
 | `../../perf/` | Mjerenja (`results.csv`), runde i uProf izvještaji (`perf/uprof/report_v2.html`) |
 | [CLAUDE_PROMPT.md](CLAUDE_PROMPT.md) | Promptovi za Claude CLI |
 | `../reference/PRS_Vektorizacija/` | Laboratorijski primjer vektorizacije (izvor tehnika nivoa 1) |
+| `../CPU_literatura/` | Radovi za CPU dio (PDF) |
+| [`../GPU_literatura/`](../GPU_literatura/README.md) | Radovi za GPU dio (PDF), s pregledom šta koji daje |
 | `../Windows_Setup_Uputstvo.pdf` | Instalacija alata i pokretanje renderera na Windowsu |
 | `../../README.md` | Gradnja i pokretanje na Windowsu, macOS-u i Linuxu |
 | `../../CLAUDE.md` | Pravila koja Claude CLI čita automatski |
