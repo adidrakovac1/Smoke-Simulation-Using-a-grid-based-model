@@ -480,7 +480,7 @@ GPU/
 
 ## 13. Ventilacioni kanal (D43, D44)
 
-**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima), korak 2 (ventilator s krivom i trenje) i korak 3 (hlađenje dima i zaklopke). Slijede panel, pa mjerenje koraka.
+**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima), korak 2 (ventilator s krivom i trenje) i korak 3 (hlađenje dima i zaklopke). Koraci 4 (panel i prikaz) i 5 (mjerenje) nisu započeti; preuzima ih Ermin, opis je na kraju odjeljka.
 
 **Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba i kroz istočni zid napolje. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
 
@@ -601,6 +601,18 @@ na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, 
 **Rješenje.** Svaka komponenta brzine se uzima samo od susjeda po toj osi (`shaders/solid_rule.glsl`, varijanta `CORNERS_BY_AXIS`). Tada je protok kroz svako lice zida tačno nula (izmjereno po dijelovima zgrade).
 
 **Gdje važi.** Mijenja rezultat, pa je opcija `GpuSolver::setCornersByAxis`, zadano isključena; prozor zgrade je uključi samo kad su uključeni kanali. CPU ima staro pravilo i ne mijenja se (D28). Uticaj na brzinu koraka nije mjeren.
+
+### Koraci 4 i 5: šta treba uraditi (Ermin)
+
+**Korak 4, panel i prikaz** (plan odobrio Adi 2026-12-27, kod nije započet):
+
+1. Poseban tab `Ventilacija`. Sada je `DrawVentilation` na dnu taba `Zgrada`.
+2. Protok i pritisak ventilatora uživo. Protok se može čitati kao temperatura, bez čekanja: `TemperatureProbes` treba proširiti da kopira i presjek brzine (`DuctAir::flowAt`), a pritisak onda daje kriva ventilatora.
+3. Ventilator i zaklopke nacrtani u kanalu, da se vidi kad se zatvore. Samo crtanje, solver se ne mijenja.
+4. Demo jednim klikom: vatra, kruženje, zatvaranje zaklopki, pa odvod. Sa zadanom vatrom na 0,067 m osigurač ne dođe do 72 °C, pa demo treba jaču toplotu izvora.
+
+**Korak 5, mjerenje.** `smoke_gpu_compare --scena zgrada --samo gpu --pritisak multigrid` je osnova; uz nju `--uglovi da` (samo D44) i `--kanal kruzenje` ili `--kanal odvod` (kanali, s D44). Najmanje 10 krugova naizmjenično, pa unos u `PERF_LOG.md` i
+`perf/results.csv`. Prozor `smoke_gpu_viz` mora biti zatvoren: na Macu je uz otvoren prozor ista osnova bila oko 36 umjesto 20 ms. Uticaj kanala još nije izmjeren.
 
 ### Zgrada na 0,067 m je bila nestabilna
 
