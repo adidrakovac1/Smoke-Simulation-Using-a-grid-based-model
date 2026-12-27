@@ -564,6 +564,21 @@ void BuildingScene::CheckEditing() {
     while (m_objects.size() > before) RemoveObject(static_cast<int>(m_objects.size()) - 1);
     SyncSolverParams();
     expect(solid() == cells && p.extraSourceCount == 2 && p.fanCount == 2, "everything added is removed again");
+    const Ventilation air = m_building.ventilation;
+    const auto        solidWith = [&](Damper damper, bool tripped) {
+        m_building.ventilation.on      = true;
+        m_building.ventilation.outside = false;
+        m_building.ventilation.damper  = damper;
+        m_building.ventilation.tripped = tripped;
+        m_fixedDirty                   = true;
+        return solid();
+    };
+    const auto openDampers = solidWith(Damper::Automatic, false);
+    expect(solidWith(Damper::Closed, false) > openDampers && solidWith(Damper::Automatic, true) > openDampers && solidWith(Damper::Open, true) == openDampers,
+           "the dampers of the ducts close and open");
+    m_building.ventilation = air;
+    m_fixedDirty           = true;
+    solid();
     int first = 0;
     while (m_objects[static_cast<std::size_t>(first)]->Kind() != Kind::Source) ++first;
     RemoveObject(first);

@@ -480,7 +480,7 @@ GPU/
 
 ## 13. Ventilacioni kanal (D43, D44)
 
-**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima) i korak 2 (ventilator s krivom i trenje). Slijede hlađenje dima i zaklopka, panel, pa mjerenje koraka.
+**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima), korak 2 (ventilator s krivom i trenje) i korak 3 (hlađenje dima i zaklopke). Slijede panel, pa mjerenje koraka.
 
 **Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba i kroz istočni zid napolje. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
 
@@ -538,7 +538,7 @@ ispred prozora (`Outflow`). Kanal je zadano isključen, pa mjerni programi daju 
 | Qmax = 2,088 m³/s, ρ = 1,204 kg/m³ | list ventilatora Systemair MUB 042 500EV, 230 V (kućište 0,69 m) |
 | Δp₀ = 511 Pa | očitano s krive u istom listu; parabola od stvarne krive odstupa najviše 43 Pa |
 | hrapavost 0,09 mm | ASHRAE, pocinčani lim (iz sekundarnog izvora; original nije provjeren). S 0,15 mm protok se mijenja za manje od 0,1 % |
-| ν = 1,506·10⁻⁵ m²/s | tabela zraka na 20 °C |
+| ν = 1,516·10⁻⁵ m²/s | Çengel, tabela A-9, 20 °C (tabele ispod su s 1,506·10⁻⁵; razlika je u trećoj cifri) |
 
 **Kako je povezano.** `buildingDuctAir` opiše oba kanala, a `GpuSolver::ducts()` ih da shaderu `shaders/ducts.glsl`, koji je dio sila (`forces.glsl`, varijanta `DUCTS`). GPU ništa ne šalje nazad procesoru. Bez kanala se koristi stari shader, pa su
 brojevi isti. Ulaze i izlaze kanala ne dodajemo kao gubitak, jer ih mreža već računa.
@@ -561,6 +561,37 @@ Trenje je razlika između kanala s trenjem i istog kanala bez trenja, i to u p +
 skretanja kod rešetki, pa je njegov protok 3 do 4 % veći.
 
 **Šta model nema:** gustina zraka u kanalu je stalna (FDS pritisak ventilatora množi s gustinom vrućeg dima), a ugašen ventilator ne pruža otpor. Uticaj na brzinu koraka nije mjeren (korak 5).
+
+### Hlađenje i zaklopke (korak 3)
+
+**Hlađenje** (`shaders/duct_cooling.glsl`). Dim uz hladan lim gubi toplotu: dT/dt = −k (T − T_amb), k = 4h / (ρ c_p D). Koeficijent h je po Dittus–Boelteru za hlađenje, h D / λ = 0,023 Re^0,8 Pr^0,3 (Re > 10 000), a svojstva zraka su iz tabele
+Çengel A-9. Brzina je ona iz ćelije, pa se k ne bira. Radi samo na ćelijama kanala, poslije advekcije.
+
+**Zaklopke** su u oba kanala, u zidu kuhinje (`Damper`, `Ventilation`). U kruženju su protivpožarne: osigurač ih zatvori na **72 °C** (Swegon FD25, TROX FKRS-EU) i ostaju zatvorene dok ih neko ne otvori. U odvodu ostaju otvorene, jer po
+EN 12101-8 zaklopke koje služe prostoru s požarom ne smiju zaustaviti odvod.
+
+**Stepeni.** Temperatura u solveru nema jedinicu, ali uzgon je ubrzanje, a za topao zrak ono je g (T − T₀) / T₀. Iz toga je 1 jedinica ≈ 67 °C iznad 20 °C (`buildingCelsius`). Važi za umjerene temperature, ne u plamenu.
+
+**Čitanje temperature** (`src/TemperatureProbes`, `GpuSolver::setProbes`): svakih 10 koraka GPU kopira dvije ćelije u bafer, a procesor ih uzme u nekom kasnijem koraku, kad stignu. Procesor ne čeka.
+
+**Naš izbor, nije iz izvora:** osigurač je pod plafonom kanala, odmah ispred zaklopke; jedan osigurač zatvara obje zaklopke, jer bi dim inače išao kroz drugi kanal; ventilator tada stane; osigurač reaguje odmah, a stvarni kasni jer se mora zagrijati;
+lim ostaje na sobnoj temperaturi (po procjeni bi se lim od 1 mm zagrijao za oko 4 minute).
+
+**Provjera** (`smoke_gpu_duct`, tačke 4, 6 i 7):
+
+| | 0,1 m | 0,067 m |
+| :--- | ---: | ---: |
+| Izgubljena toplota na 17 m: izmjereno / po formuli | 24,2 / 24,5 % | 24,3 / 24,5 % |
+| Kruženje, dvostruka toplota vatre: zaklopke se zatvore | u 2,7 s, na 76 °C | u 2,7 s, na 73 °C |
+| Odvod, dvostruka toplota: osigurač najviše / zaklopke | 124 °C / otvorene | 155 °C / otvorene |
+| Zatvorene od početka, 30 s: dim u kuhinji / iza zaklopki | 75 354 / 0 | 251 984 / 0 |
+| Čitanja temperature koja se slažu sa stvarnom vrijednošću | 94 od 94 | 93 od 93 |
+
+- **Hlađenje** je mjereno kao toplota / dim na dva presjeka: isti zrak nosi oboje, a hladi se samo toplota. Kolebanje vatre zato ispada iz računa.
+- **Sa zadanom vatrom osigurač je na granici praga.** Na 0,1 m se zatvorio poslije 3,1 s (73 °C), u prozoru poslije 4,4 s, a na 0,067 m za 30 s nije: najviše 69 °C. Test zato koristi dvostruku toplotu. Ko želi gledati kako dim kruži, bira
+  `Otvorene`.
+- **Poslije zatvaranja** količina dima iza zaklopki se mijenja za nekoliko procenata gore i dole (0,1 m: 1 091 → 1 168), iako kroz njih ništa ne prolazi: advekcija ne čuva količinu tačno.
+- `--samo protok|geometrija|dim|zaklopke` pokreće samo jedan dio.
 
 ### Zrak kroz uglove prepreka (D44)
 

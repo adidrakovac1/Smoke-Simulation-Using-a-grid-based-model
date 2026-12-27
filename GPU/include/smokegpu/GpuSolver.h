@@ -16,6 +16,7 @@
 #include "smokegpu/SourceColours.h"
 #include "smokegpu/StageTiming.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -77,7 +78,7 @@ public:
     SourceShape& sourceShape();
     Gap& gap();  ///< used only where setObstacles found gap cells
     FanJet& fanJet();
-    /// Friction and fans of ventilation ducts, at most kMaxDucts (more are ignored). Empty (default) = none. May be changed between any two steps.
+    /// Friction, cooling and fans of ventilation ducts, at most kMaxDucts (more are ignored). Empty (default) = none. May be changed between any two steps.
     std::vector<DuctAir>& ducts();
     /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
     /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
@@ -111,6 +112,11 @@ public:
     void downloadVelocity(std::vector<float>& out) const;
     /// The same for the pressure of the last step, one number per cell. In Pa it is  p * kAirDensity * h^2 / dt  (h = cell size in m).
     void downloadPressure(std::vector<float>& out) const;
+    void downloadTemperature(std::vector<float>& out) const;  ///< the same, one number per cell
+    /// Temperature of these cells (with the ghost layer: 1 = the first inside), read every 10 steps without waiting for the GPU,
+    /// so some steps old. Empty until the first values arrive, and again after reset().
+    void setProbes(const std::vector<std::array<int, 3>>& cells);
+    const std::vector<float>& probeTemperatures() const;
     /// Copies all fields to host memory and computes the same numbers as the CPU solver. Slow, on demand.
     Diagnostics diagnostics() const;
 

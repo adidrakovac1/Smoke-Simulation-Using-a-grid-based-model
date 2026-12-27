@@ -213,6 +213,7 @@ std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_
     // The end in the kitchen, unless its grille is there; the other end is open.
     if (!d.grilles[0].atEnd || !ventilation.open[duct][0]) b.push_back({Part::Duct, {lo.x, d.lo.y, d.lo.z}, {d.lo.x, d.hi.y, d.hi.z}});
     if (!ventilation.outside) b.push_back({Part::Duct, {d.flap, d.lo.y, d.lo.z}, {d.flap + kDuctWall, d.hi.y, d.hi.z}});
+    if (ventilation.dampersClosed()) b.push_back({Part::Duct, {kDamperFrom, d.lo.y, d.lo.z}, {kDamperTo, d.hi.y, d.hi.z}});
     float from = lo.x;  // the bottom, between the open grilles
     for (std::size_t g = 0; g < d.grilles.size(); ++g) {
         if (!ventilation.open[duct][g] || d.grilles[g].atEnd) continue;
@@ -221,6 +222,27 @@ std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_
     }
     b.push_back({Part::Duct, {from, lo.y, d.lo.z}, {d.hi.x, d.lo.y, d.hi.z}});
     return b;
+}
+
+std::vector<std::array<int, 3>> buildingFuses(const Ventilation& ventilation, const GridSize& grid) {
+    std::vector<std::array<int, 3>> cells;
+    if (!ventilation.on) return cells;
+    const float h = cellSize(grid);
+    const auto  cell = [&](float metres, float origin) { return static_cast<int>(std::floor((metres - origin) / h)) + 1; };
+    for (const Duct& d : buildingDucts())
+        cells.push_back({cell(kDamperFrom - 0.1f, kBuildingBoxMin.x), cell(d.hi.y - 0.5f * h, kBuildingBoxMin.y), cell(0.5f * (d.lo.z + d.hi.z), kBuildingBoxMin.z)});
+    return cells;
+}
+
+float buildingCelsius(float temperature, const SmokeParams& params, const GridSize& grid) {
+    const float acceleration = params.buoyancyBeta * (temperature - params.ambientTemp) * cellSize(grid);  // m/s^2
+    return kRoomCelsius + acceleration / 9.81f * (273.15f + kRoomCelsius);
+}
+
+bool updateBuildingDampers(Ventilation& v, const std::vector<float>& fuseCelsius) {
+    if (!v.on || v.damper != Damper::Automatic || v.outside || v.tripped) return false;
+    v.tripped = std::any_of(fuseCelsius.begin(), fuseCelsius.end(), [](float t) { return t >= kFuseCelsius; });
+    return v.tripped;
 }
 
 std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const GridSize& grid) {
@@ -237,7 +259,7 @@ std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const 
         a.cellSize  = h;
         a.diameter  = 2.0f * height * width / (height + width);
         a.roughness = kDuctRoughness;
-        if (n == 0 && ventilation.fan) {
+        if (n == 0 && ventilation.fan && !ventilation.dampersClosed()) {
             a.fanFirst     = cells(kDuctFanFrom, kBuildingBoxMin.x) + 1;
             a.fanLast      = cells(kDuctFanTo, kBuildingBoxMin.x);
             a.flowAt       = cells(kDuctFanFrom - 1.0f, kBuildingBoxMin.x);  // 1 m before the fan

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 using namespace smoke::scenes;
 
@@ -189,6 +190,23 @@ void BuildingScene::DrawVentilation() {
     ImGui::Checkbox("Ventilator u kanalu", &v.fan);  // read by Step
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Systemair MUB 042: najvise %.2f m3/s bez otpora, %.0f Pa bez protoka.", double(kDuctFanFlow), double(kDuctFanPressure));
+    ImGui::Text("Zaklopke u zidu kuhinje");
+    constexpr std::pair<Damper, const char*> kDampers[] = {{Damper::Open, "Otvorene"}, {Damper::Closed, "Zatvorene"}, {Damper::Automatic, "Automatske"}};
+    for (const auto& [damper, name] : kDampers) {
+        if (damper != Damper::Open) ImGui::SameLine();
+        if (ImGui::RadioButton(name, v.damper == damper)) {
+            v.damper = damper;
+            changed  = true;
+        }
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("U kruzenju se obje zatvore kad jedan osigurac dodje do %.0f C, a ventilator stane.\nU odvodu ostaju otvorene, da dim moze izaci.", double(kFuseCelsius));
+    if (v.on && m_fuseCelsius.size() == 2)
+        ImGui::Text("Kod zaklopki: odvod %.0f C, svjez zrak %.0f C%s", double(m_fuseCelsius[0]), double(m_fuseCelsius[1]), v.dampersClosed() ? "  (zatvorene)" : "");
+    if (v.tripped && ImGui::Button("Otvori zaklopke ponovo")) {
+        v.tripped = false;
+        changed   = true;
+    }
     ImGui::EndDisabled();
     if (!changed) return;
     m_fixedDirty = true;

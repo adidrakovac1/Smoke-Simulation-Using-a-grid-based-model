@@ -80,6 +80,7 @@ add_library(smoke_gpu STATIC
   src/FieldTexture.cpp
   src/GridKernel.cpp
   src/Multigrid.cpp
+  src/TemperatureProbes.cpp
   src/GpuSolver.cpp
 )
 target_include_directories(smoke_gpu PUBLIC include PRIVATE src)

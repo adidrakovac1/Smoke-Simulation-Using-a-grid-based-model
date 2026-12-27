@@ -56,6 +56,8 @@ struct GpuSceneSettings {
     gpu::FanJet           fanJet;
     bool                  cornersByAxis = false;  ///< GpuSolver::setCornersByAxis
     std::vector<gpu::DuctAir> ducts;  ///< GpuSolver::ducts
+    std::vector<std::array<int, 3>> probes;       ///< GpuSolver::setProbes
+    std::vector<float>              probeValues;  ///< written by step(): GpuSolver::probeTemperatures
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

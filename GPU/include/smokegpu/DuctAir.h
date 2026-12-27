@@ -4,7 +4,7 @@
 
 namespace smoke::gpu {
 
-/// The air inside one straight duct along x: friction on its walls and, if it has one, its fan (D43, shaders/ducts.glsl;
+/// The air inside one straight duct along x: friction on its walls, heat lost to them and, if it has one, its fan (D43, shaders/ducts.glsl and duct_cooling.glsl;
 /// the sources of the formulas are in GPU/README.md, section 13). The walls themselves are ordinary solid cells.
 struct DuctAir {
     std::array<int, 3> first{1, 1, 1}, last{0, 0, 0};  ///< cells of the air inside, both included
@@ -23,6 +23,10 @@ struct DuctAir {
 
 inline constexpr int   kMaxDucts     = 4;
 inline constexpr float kAirDensity   = 1.204f;     ///< kg/m^3, 20 degrees C: the data sheet of the fan
-inline constexpr float kAirViscosity = 1.506e-5f;  ///< m^2/s, kinematic, 20 degrees C
+// Cengel, table A-9, air at 1 atm and 20 degrees C.
+inline constexpr float kAirViscosity    = 1.516e-5f;  ///< m^2/s, kinematic
+inline constexpr float kAirConductivity = 0.02514f;   ///< W/(m K)
+inline constexpr float kAirHeat         = 1007.0f;    ///< J/(kg K), cp
+inline constexpr float kAirPrandtl      = 0.7309f;
 
 } // namespace smoke::gpu

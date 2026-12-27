@@ -78,12 +78,24 @@ struct Duct {
 inline constexpr float kDuctWall = 0.2f;  ///< metres: two cells, as every wall
 const std::array<Duct, 2>& buildingDucts();
 
+/// A damper in each duct where it goes through the wall of the kitchen. Automatic: a fire damper that a fusible link closes at
+/// kFuseCelsius, but only while the air goes round. With the exhaust it stays open, as dampers that serve the room with the fire
+/// must (EN 12101-8). Once closed it stays so until somebody opens it (GPU/README.md, section 13).
+enum class Damper { Open, Closed, Automatic };
+inline constexpr float kDamperFrom = -3.8f, kDamperTo = -3.6f;  ///< metres along x
+inline constexpr float kFuseCelsius = 72.0f;                    ///< the usual fusible link: Swegon FD25, TROX FKRS-EU
+inline constexpr float kRoomCelsius = 20.0f;                    ///< what the ambient temperature of the solver stands for
+
 struct Ventilation {
     bool on = false;  ///< the ducts exist; off for the measuring programs, so that their numbers stay comparable
     /// Per duct and grille, true = open. The living room is only passed through at the start.
     std::array<std::array<bool, 3>, 2> open{{{true, false, true}, {true, false, true}}};
     bool outside = false;  ///< both flaps are open
-    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctAir()
+    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctAir(); stands still while the dampers are closed
+    Damper damper = Damper::Automatic;  ///< of both ducts
+    bool tripped  = false;              ///< a fusible link has melted; set to false to open the dampers again
+
+    bool dampersClosed() const { return damper == Damper::Closed || (damper == Damper::Automatic && tripped && !outside); }
 
     /// The two ways to use it: true = smoke out and fresh air in, false = round between the kitchen and the store.
     void setExhaust(bool exhaust) {
@@ -102,6 +114,15 @@ inline constexpr float kDuctFanPressure = 511.0f;  ///< Pa
 /// solved, and so a part of the push is lost, about  dt^2 * acceleration / length  (GPU/README.md, section 13).
 inline constexpr float kDuctFanFrom = -3.0f, kDuctFanTo = -1.0f;
 inline constexpr float kDuctRoughness = 0.00009f;  ///< metres, galvanized steel
+/// The cells of the two fusible links, for GpuSolver::setProbes(): under the ceiling of each duct, right before the damper on the
+/// side of the kitchen. Empty while the ventilation is off.
+std::vector<std::array<int, 3>> buildingFuses(const Ventilation& ventilation, const GridSize& grid);
+/// Temperature of the solver in degrees C. The solver has no unit for it, but its buoyancy is an acceleration, and that of warm air
+/// is g (T - T0) / T0. Only for moderate temperatures: this rule is linear, inside a flame it is far too simple.
+float buildingCelsius(float temperature, const SmokeParams& params, const GridSize& grid);
+/// Melts the fusible links when one of these temperatures (degrees C) is too high. One is enough for both dampers: through the
+/// other duct the smoke would go on. True when the dampers have just closed: the obstacles must be made again.
+bool updateBuildingDampers(Ventilation& ventilation, const std::vector<float>& fuseCelsius);
 /// Friction in both ducts and the fan, for GpuSolver::ducts(). Empty while the ventilation is off.
 std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const GridSize& grid);
 

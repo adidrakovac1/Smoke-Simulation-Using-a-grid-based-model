@@ -517,6 +517,12 @@ void BuildingScene::Reset() {
     m_solver->reset();
     for (auto& o : m_objects) o->source.Restart();
     m_reading = m_readingPeak = {};
+    m_fuseCelsius.clear();
+    if (m_building.ventilation.tripped) {  // a new start: the dampers are open again
+        m_building.ventilation.tripped = false;
+        m_fixedDirty = true;
+        RebuildDucts();
+    }
 }
 
 void BuildingScene::Step() {
@@ -527,7 +533,15 @@ void BuildingScene::Step() {
     smoke::gpuSceneSettings().fanJet = {.seenFromMiddle = true, .rimBoost = m_rimBoost};
     smoke::gpuSceneSettings().cornersByAxis = m_building.ventilation.on;  // the sharp edges of the ducts
     smoke::gpuSceneSettings().ducts = buildingDuctAir(m_building.ventilation, m_solver->gridSize());
+    smoke::gpuSceneSettings().probes = buildingFuses(m_building.ventilation, m_solver->gridSize());
     m_solver->step();
+    m_fuseCelsius = smoke::gpuSceneSettings().probeValues;
+    for (float& t : m_fuseCelsius) t = buildingCelsius(t, m_solver->params(), m_solver->gridSize());
+    if (updateBuildingDampers(m_building.ventilation, m_fuseCelsius)) {
+        spdlog::info("[BuildingScene] step {}: the dampers have closed, fusible links at {:.0f} and {:.0f} C", m_solver->stepCount(), m_fuseCelsius[0], m_fuseCelsius[1]);
+        m_fixedDirty = true;
+        RebuildDucts();
+    }
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);
     if (m_measureWindow && m_solver->stepCount() % 10 == 0) MeasureWindow();

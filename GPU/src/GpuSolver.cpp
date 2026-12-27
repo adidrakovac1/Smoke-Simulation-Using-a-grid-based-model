@@ -5,6 +5,7 @@
 #include "GridKernel.h"
 #include "Multigrid.h"
 #include "StageTimer.h"
+#include "TemperatureProbes.h"
 
 #include <algorithm>
 #include <chrono>
@@ -191,7 +192,8 @@ struct GpuSolver::Impl {
     Gap   gap;
     FanJet fanJet;
     std::vector<DuctAir>        ducts;
-    std::unique_ptr<GridKernel> ductForces, ductCalm;  // forces.glsl with DUCTS, vorticity.glsl with NOTHING; made when there are ducts for the first time
+    TemperatureProbes           probes;
+    std::unique_ptr<GridKernel> ductForces, ductCalm, ductCooling;  // forces.glsl with DUCTS, vorticity.glsl with NOTHING, duct_cooling.glsl; made when there are ducts for the first time
     bool  hasGaps             = false;  // some cell has kGapBit
     float porousDrag          = 0.0f;
     float porousDensityFilter = 0.0f;
@@ -286,12 +288,14 @@ struct GpuSolver::Impl {
     // forces.glsl with the ducts, and their uniforms.
     const GridKernel& useDuctForces() {
         if (!ductForces) {
-            auto        kernel = std::make_unique<GridKernel>(), calm = std::make_unique<GridKernel>();
+            auto        kernel = std::make_unique<GridKernel>(), calm = std::make_unique<GridKernel>(), cooling = std::make_unique<GridKernel>();
             std::string error;
-            if (!kernel->load("forces.glsl", path, CellFormat::RGBA, error, "DUCTS") || !calm->load("vorticity.glsl", path, CellFormat::R, error, "NOTHING"))
+            if (!kernel->load("forces.glsl", path, CellFormat::RGBA, error, "DUCTS") || !calm->load("vorticity.glsl", path, CellFormat::R, error, "NOTHING") ||
+                !cooling->load("duct_cooling.glsl", path, CellFormat::RG, error))
                 throw std::runtime_error("GpuSolver: " + error);
             ductForces = std::move(kernel);
             ductCalm   = std::move(calm);
+            ductCooling = std::move(cooling);
         }
         float first[kMaxDucts * 4], last[kMaxDucts * 4], fan[kMaxDucts * 4], flowAt[4] = {};
         static_assert(kMaxDucts == 4);  // ductFlowAt is one vec4
@@ -555,6 +559,23 @@ struct GpuSolver::Impl {
         k.set("gapTemperatureLift", params.buoyancyBeta);
     }
 
+    // After applyForces, which makes the kernel.
+    void coolDucts(float dt) {
+        for (std::size_t n = 0; n < ducts.size() && n < static_cast<std::size_t>(kMaxDucts); ++n) {
+            const DuctAir&    d = ducts[n];
+            const GridKernel& k = *ductCooling;
+            k.use();
+            k.setInput("scalars", 0, f->scalars);
+            k.setInput("velocity", 1, f->velocity);
+            k.setInput("cells", 2, f->cells);
+            k.set("dt", dt);
+            k.set("ambientTemp", params.ambientTemp);
+            k.set("reynoldsPerSpeed", d.cellSize * d.diameter / kAirViscosity);
+            k.set("coolingScale", 4.0f * 0.023f * std::pow(kAirPrandtl, 0.3f) * kAirConductivity / (kAirDensity * kAirHeat * d.diameter * d.diameter));
+            runInto(k, f->scalars, f->scalars0, CellBox{d.first[0], d.first[1], d.first[2], d.last[0] - d.first[0] + 1, d.last[1] - d.first[1] + 1, d.last[2] - d.first[2] + 1});
+        }
+    }
+
     void advectScalars(float dt) {
         if (hasObstacles()) extendIntoSolids(kernels.extendScalars, f->scalars, f->scalars0, false);
         const GridKernel& k = kernels.advectScalars;
@@ -697,8 +718,12 @@ void GpuSolver::step(float dt) {
     timed(StageTimer::Divergence, [&] { s.computeDivergence(); });
     timed(StageTimer::Pressure, [&] { s.solvePressure(s.params, s.pressureSettings); });
     timed(StageTimer::Gradient, [&] { s.subtractGradient(); });
-    timed(StageTimer::AdvectScalars, [&] { s.advectScalars(dt); });
+    timed(StageTimer::AdvectScalars, [&] {
+        s.advectScalars(dt);
+        s.coolDucts(dt);
+    });
     s.timer.endStep();
+    s.probes.update(s.f->scalars);
 
     s.drawingDirty = true;
     s.lastDt       = dt;
@@ -716,6 +741,7 @@ void GpuSolver::reset() {
         f->fill(0.0f);
     if (s.colour) s.colour->tint.fill(0.0f);  // tint0 is written before it is read
     s.timer.clear();
+    s.probes.forget();
     s.steps        = 0;
     s.time         = 0.0;
     s.lastDt       = 0.0f;
@@ -735,6 +761,7 @@ void GpuSolver::resize(const GridSize& newSize) {
     s.grid = newSize;
     s.multigridDirty = true;
     clearObstacles();  // they described the old grid
+    s.probes.set({});
     s.timer.clear();
     s.steps        = 0;
     s.time         = 0.0;
@@ -925,6 +952,14 @@ DensityView GpuSolver::density() const {
 
 void GpuSolver::downloadVelocity(std::vector<float>& out) const { impl_->f->velocity.download(out); }
 void GpuSolver::downloadPressure(std::vector<float>& out) const { impl_->f->pressure.download(out); }
+void GpuSolver::downloadTemperature(std::vector<float>& out) const {
+    std::vector<float> both;
+    impl_->f->scalars.download(both);
+    out.resize(both.size() / 2);
+    for (std::size_t n = 0; n < out.size(); ++n) out[n] = both[2 * n + 1];
+}
+void GpuSolver::setProbes(const std::vector<std::array<int, 3>>& cells) { impl_->probes.set(cells); }
+const std::vector<float>& GpuSolver::probeTemperatures() const { return impl_->probes.values(); }
 
 // Same formulas as computeDiagnostics on the CPU (Solver/src/DiagnosticsCompute.cpp).
 Diagnostics GpuSolver::diagnostics() const {
