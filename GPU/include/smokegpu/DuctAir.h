@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 
 namespace smoke::gpu {
@@ -20,6 +21,13 @@ struct DuctAir {
     float fanPressure  = 0.0f;        ///< Pa, with no flow
     float fanFlow      = 1.0f;        ///< m^3/s, with no resistance
 };
+
+/// Pa that the fan gives at this flow (m^3/s, + = along +x), as in shaders/ducts.glsl. 0 without a fan.
+inline float fanPressureAt(const DuctAir& d, float flow) {
+    if (d.fanLast < d.fanFirst) return 0.0f;
+    const float share = std::clamp(flow * d.fanDirection / d.fanFlow, 0.0f, 1.0f);
+    return d.fanPressure * (1.0f - share * share);
+}
 
 inline constexpr int   kMaxDucts     = 4;
 inline constexpr float kAirDensity   = 1.204f;     ///< kg/m^3, 20 degrees C: the data sheet of the fan

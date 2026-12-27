@@ -74,6 +74,7 @@ void BuildingScene::DrawPanel() {
             ImGui::EndTabItem();
         };
         tab("Zgrada", [&] { DrawBuildingTab(); });
+        tab("Ventilacija", [&] { DrawVentilation(); });
         tab("Izvori", [&] { DrawSourcesTab(); });
         tab("Ventilatori", [&] { DrawFansTab(); });
         tab("Namjestaj", [&] { DrawFurnitureTab(); });
@@ -134,8 +135,6 @@ void BuildingScene::DrawBuildingTab() {
     if (ImGui::Checkbox("Prozori u prizemlju otvoreni", &m_building.windowsOpen[0])) m_fixedDirty = true;
     if (ImGui::Checkbox("Prozori na spratu otvoreni", &m_building.windowsOpen[1])) m_fixedDirty = true;
 
-    DrawVentilation();
-
     if (ImGui::Button("Provjetri sobu")) AirRoom();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Soba koju gledas, inace ona s prvim izvorom: otvori vrata i prozore na tom spratu\n"
@@ -162,10 +161,27 @@ void BuildingScene::DrawBuildingTab() {
     ImGui::Text("Najvise  soba %.3f      otvor %.3f      vani %.3f", m_readingPeak.inside, m_readingPeak.opening, m_readingPeak.outside);
 }
 
+// Read every tenth step without waiting for the GPU, so the numbers are a little late.
+void BuildingScene::DrawDuctReading(const char* name, std::size_t number) const {
+    const std::vector<smoke::gpu::DuctAir>& ducts = smoke::gpuSceneSettings().ducts;
+    if (number >= ducts.size() || number >= m_ductFlows.size()) {
+        ImGui::Text("%-18s  -", name);
+        return;
+    }
+    const smoke::gpu::DuctAir& d = ducts[number];
+    const float flow = m_ductFlows[number];
+    if (d.fanLast < d.fanFirst) ImGui::Text("%-18s %5.2f m3/s   ventilator ne radi", name, double(std::fabs(flow)));
+    else ImGui::Text("%-18s %5.2f m3/s   ventilator %3.0f Pa", name, double(std::fabs(flow)), double(smoke::gpu::fanPressureAt(d, flow)));
+}
+
 // D43. A closed grille is a solid cell like the rest of the duct.
 void BuildingScene::DrawVentilation() {
-    ImGui::SeparatorText("Ventilacija (kvacica = otvorena resetka)");
     Ventilation& v = m_building.ventilation;
+    if (ImGui::Button(m_ductDemo == DuctDemo::Off ? "Demo: vatra, zaklopke, odvod" : "Prekini demo"))
+        m_ductDemo == DuctDemo::Off ? StartDuctDemo() : StopDuctDemo("Demo prekinut.");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Pocinje ispocetka: zatvori vrata i prozore prizemlja i pojaca vatru, pa pokaze kruzenje, zatvaranje zaklopki i odvod.");
+    ImGui::SeparatorText("Kanali (kvacica = otvorena resetka)");
     bool changed = ImGui::Checkbox("Kanali pod plafonom prizemlja", &v.on);
     ImGui::BeginDisabled(!v.on);
     for (const bool exhaust : {false, true}) {
@@ -208,6 +224,8 @@ void BuildingScene::DrawVentilation() {
         changed   = true;
     }
     ImGui::EndDisabled();
+    if (v.on)
+        for (std::size_t n = 0; n < buildingDucts().size(); ++n) DrawDuctReading(buildingDucts()[n].name, n);
     if (!changed) return;
     m_fixedDirty = true;
     RebuildDucts();

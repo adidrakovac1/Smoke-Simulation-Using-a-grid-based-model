@@ -723,7 +723,7 @@ void GpuSolver::step(float dt) {
         s.coolDucts(dt);
     });
     s.timer.endStep();
-    s.probes.update(s.f->scalars);
+    s.probes.update(s.f->scalars, s.f->velocity, s.ducts);
 
     s.drawingDirty = true;
     s.lastDt       = dt;
@@ -960,6 +960,7 @@ void GpuSolver::downloadTemperature(std::vector<float>& out) const {
 }
 void GpuSolver::setProbes(const std::vector<std::array<int, 3>>& cells) { impl_->probes.set(cells); }
 const std::vector<float>& GpuSolver::probeTemperatures() const { return impl_->probes.values(); }
+const std::vector<float>& GpuSolver::ductFlows() const { return impl_->probes.flows(); }
 
 // Same formulas as computeDiagnostics on the CPU (Solver/src/DiagnosticsCompute.cpp).
 Diagnostics GpuSolver::diagnostics() const {

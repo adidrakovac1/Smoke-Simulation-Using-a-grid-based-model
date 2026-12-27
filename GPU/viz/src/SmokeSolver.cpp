@@ -39,6 +39,7 @@ void SmokeSolver::step(float dt) {
     settings.sourceCount  = 1 + std::clamp(params().extraSourceCount, 0, kMaxSources - 1);
     gpu_->step(dt);
     settings.probeValues  = gpu_->probeTemperatures();
+    settings.ductFlows    = gpu_->ductFlows();
 }
 void SmokeSolver::step() { step(params().dt); }
 void SmokeSolver::reset() { gpu_->reset(); }

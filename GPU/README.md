@@ -483,7 +483,7 @@ GPU/
 
 ## 13. Ventilacioni kanal (D43, D44)
 
-**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima), korak 2 (ventilator s krivom i trenje) i korak 3 (hlađenje dima i zaklopke). Koraci 4 (panel i prikaz) i 5 (mjerenje) nisu započeti; preuzima ih Ermin, opis je na kraju odjeljka.
+**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima), korak 2 (ventilator s krivom i trenje) korak 3 (hlađenje dima i zaklopke), korak 4 (panel, prikaz i demo) i korak 5 (mjerenje).
 
 **Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba i kroz istočni zid napolje. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
 
@@ -501,7 +501,7 @@ GPU/
 **Kako je povezano.** `buildingObstacles` prvo iskopa zrak kanala kroz zidove, pa oko njega upiše lim i zatvorene klapne kao čvrste ćelije. Sve mjere su umnošci od 0,2 m, pa padaju na cijele ćelije i na 0,1 i na 0,067 m. Dim vani blijedi kao
 ispred prozora (`Outflow`). Kanal je zadano isključen, pa mjerni programi daju iste brojeve kao prije.
 
-**U prozoru:** tab `Zgrada`, `Ventilacija`; pogled `Izlaz kanala`. Bez miša: `SMOKE_BUILDING_DUCT=1` (kruženje) ili `2` (odvod), `SMOKE_BUILDING_FINE=1` za mrežu od 0,067 m.
+**U prozoru:** tab `Ventilacija`; pogled `Izlaz kanala`. Bez miša: `SMOKE_BUILDING_DUCT=1` (kruženje) ili `2` (odvod), `SMOKE_BUILDING_FINE=1` za mrežu od 0,067 m.
 
 **Provjera: `smoke_gpu_duct`** (`--celija`, `--koraci`, `--sve da`, `--uglovi`, `--profil`). Sva vrata i prozori su zatvoreni. PC-1, put `fragment`, 900 koraka po 1/30 s, prosjek druge polovine:
 
@@ -563,7 +563,7 @@ brojevi isti. Ulaze i izlaze kanala ne dodajemo kao gubitak, jer ih mreža već 
 Trenje je razlika između kanala s trenjem i istog kanala bez trenja, i to u p + ρ⟨u²⟩: sam pritisak se mijenja i zato što se brzina iza ventilatora izravnava. Ručni račun ima samo trenje, ulaze (K = 0,5) i izlaze (K = 1,0; ASHRAE 1-1 i 2-1), bez
 skretanja kod rešetki, pa je njegov protok 3 do 4 % veći.
 
-**Šta model nema:** gustina zraka u kanalu je stalna (FDS pritisak ventilatora množi s gustinom vrućeg dima), a ugašen ventilator ne pruža otpor. Uticaj na brzinu koraka nije mjeren (korak 5).
+**Šta model nema:** gustina zraka u kanalu je stalna (FDS pritisak ventilatora množi s gustinom vrućeg dima), a ugašen ventilator ne pruža otpor.
 
 ### Drugi ventilator, u kanalu za svježi zrak
 
@@ -578,7 +578,7 @@ skretanja kod rešetki, pa je njegov protok 3 do 4 % veći.
 
 - **Uzrok nije potvrđen.** Dim na tom otvoru nije ponovljen: ni s otvorenim vratima, ni s ventilatorima u sobama, ni s ugašenim ventilatorom u kanalu, ni poslije prelaska s kruženja. Postavke tog prozora nisu bile vidljive.
 - Odvodom je u ovom pokretanju izašlo manje dima nego bez drugog ventilatora. Uzrok nije ispitan.
-- **Nije ponovo pokrenuto s dva ventilatora:** provjere 1 do 7. Brojevi za odvod napolje u ostalim tabelama su s jednim.
+- Brojevi za odvod napolje u ostalim tabelama su s jednim ventilatorom. S dva su u tabeli „Provjera na Windowsu“.
 
 ### Hlađenje i zaklopke (korak 3)
 
@@ -609,7 +609,7 @@ lim ostaje na sobnoj temperaturi (po procjeni bi se lim od 1 mm zagrijao za oko 
 - **Sa zadanom vatrom osigurač je na granici praga.** Na 0,1 m se zatvorio poslije 3,1 s (73 °C), u prozoru poslije 4,4 s, a na 0,067 m za 30 s nije: najviše 69 °C. Test zato koristi dvostruku toplotu. Ko želi gledati kako dim kruži, bira
   `Otvorene`.
 - **Poslije zatvaranja** količina dima iza zaklopki se mijenja za nekoliko procenata gore i dole (0,1 m: 1 091 → 1 168), iako kroz njih ništa ne prolazi: advekcija ne čuva količinu tačno.
-- `--samo protok|geometrija|dim|zaklopke|vrata` pokreće samo jedan dio.
+- `--samo protok|geometrija|dim|zaklopke|vrata|citanje` pokreće samo jedan dio.
 
 ### Zrak kroz uglove prepreka (D44)
 
@@ -618,19 +618,46 @@ na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, 
 
 **Rješenje.** Svaka komponenta brzine se uzima samo od susjeda po toj osi (`shaders/solid_rule.glsl`, varijanta `CORNERS_BY_AXIS`). Tada je protok kroz svako lice zida tačno nula (izmjereno po dijelovima zgrade).
 
-**Gdje važi.** Mijenja rezultat, pa je opcija `GpuSolver::setCornersByAxis`, zadano isključena; prozor zgrade je uključi samo kad su uključeni kanali. CPU ima staro pravilo i ne mijenja se (D28). Uticaj na brzinu koraka nije mjeren.
+**Gdje važi.** Mijenja rezultat, pa je opcija `GpuSolver::setCornersByAxis`, zadano isključena; prozor zgrade je uključi samo kad su uključeni kanali. CPU ima staro pravilo i ne mijenja se (D28). Korak ne usporava mjerljivo (GPU-020).
 
-### Koraci 4 i 5: šta treba uraditi (Ermin)
+### Panel, prikaz i demo (korak 4)
 
-**Korak 4, panel i prikaz** (plan odobrio Adi 2026-12-27, kod nije započet):
+**Šta je to.** Tab `Ventilacija` u prozoru zgrade: režim, rešetke, zaklopke, temperatura kod osigurača, i uživo **protok** svakog kanala i **pritisak** njegovog ventilatora.
 
-1. Poseban tab `Ventilacija`. Sada je `DrawVentilation` na dnu taba `Zgrada`.
-2. Protok i pritisak ventilatora uživo. Protok se može čitati kao temperatura, bez čekanja: `TemperatureProbes` treba proširiti da kopira i presjek brzine (`DuctAir::flowAt`), a pritisak onda daje kriva ventilatora.
-3. Ventilator i zaklopke nacrtani u kanalu, da se vidi kad se zatvore. Samo crtanje, solver se ne mijenja.
-4. Demo jednim klikom: vatra, kruženje, zatvaranje zaklopki, pa odvod. Sa zadanom vatrom na 0,067 m osigurač ne dođe do 72 °C, pa demo treba jaču toplotu izvora.
+- **Protok** se čita kao temperatura, bez čekanja (`TemperatureProbes`, `GpuSolver::ductFlows`): svakih 10 koraka GPU kopira brzinu u dva presjeka gdje je čita i ventilator (`DuctAir::flowAt`), pa je protok njihov prosjek puta površina. Broj zato kasni nekoliko koraka.
+- **Pritisak** se ne mjeri, nego ga za taj protok daje kriva ventilatora (`fanPressureAt`, ista formula kao u `ducts.glsl`).
+- **U kanalu su nacrtani** ventilator (zelen se okreće, siv stoji) i zaklopke (zelena je otvorena, crvena zatvorena). To je samo crtanje; brzina okretanja je odabrana okom.
+- **Demo** (dugme, ili `SMOKE_BUILDING_DEMO=1`) počinje ispočetka, zatvori vrata i prozore prizemlja i pojača vatru na 20/s: kruženje → osigurač zatvori zaklopke → poslije 6 s odvod napolje. Na kraju vrati staru toplotu izvora, a vrata ostaju zatvorena.
 
-**Korak 5, mjerenje.** `smoke_gpu_compare --scena zgrada --samo gpu --pritisak multigrid` je osnova; uz nju `--uglovi da` (samo D44) i `--kanal kruzenje` ili `--kanal odvod` (kanali, s D44). Najmanje 10 krugova naizmjenično, pa unos u `PERF_LOG.md` i
-`perf/results.csv`. Prozor `smoke_gpu_viz` mora biti zatvoren: na Macu je uz otvoren prozor ista osnova bila oko 36 umjesto 20 ms. Izmjereno na PC-2 (GPU-020): ni D44 ni kanali ne usporavaju korak mjerljivo.
+**Provjera** (`smoke_gpu_duct --samo citanje`, tačka 9): svaki pročitani protok mora biti protok nekog od prethodnih koraka. Prolazi na obje mreže. Panel i demo su gledani na snimcima ekrana, ne mišem.
+
+### Provjera na Windowsu (PC-2, put `compute`, 2026-12-27)
+
+`smoke_gpu_duct`, sve tačke, prolazi na 0,1 i 0,067 m, i 1 do 7 s dva ventilatora:
+
+| | 0,1 m | 0,067 m |
+| :--- | ---: | ---: |
+| Odvod napolje: izlazi / ulazi | 1,974 / 1,966 m³/s | 1,983 / 1,981 m³/s |
+| Pritisak preko ventilatora, odvod: izmjeren / po krivoj | 53,6 / 54,1 Pa | 49,9 / 50,0 Pa |
+| Izgubljena toplota na 17 m: izmjereno / po formuli | 24,0 / 24,3 % | 24,1 / 24,3 % |
+| Dim koji se vrati sa svježim zrakom | 0,48 % | 0,06 % |
+| Otvorena vrata, gori i ostava, njene rešetke otvorene: dim kroz svjež zrak napolje | 0 | 0 |
+
+Zadnji red je slučaj koji nije bio isproban. Dim na otvoru za svjež zrak ni tada nije ponovljen, pa uzrok onoga što je Adi vidio ostaje nepoznat.
+
+**Korak 5, mjerenje** (GPU-020, GPU-022): na PC-2 ni D44, ni kanali, ni čitanje protoka ne usporavaju korak zgrade mjerljivo.
+
+### Kanali na spratu: isprobani, nisu na ovoj grani
+
+Traženo je da u hodniku sprata ostane **manje** dima nego bez kanala. Isprobano je više rasporeda sa po dva kanala. Lim ne propušta i izlazi koliko i ulazi, ali taj uslov ne prolazi pouzdano. Najbolji raspored (oba kroz istočni zid, odvod s 30 % snage
+svježeg zraka, prozor ispod njih zatvoren), prosjek od 45. do 90. sekunde:
+
+| Vatra | 0,1 m: bez kanala → s njima | 0,067 m: bez kanala → s njima |
+| :--- | ---: | ---: |
+| kuhinja | 176 → 68 | 475 → 1 627 |
+| ured | 576 → 500 | 1 467 → 2 483 |
+
+Na finijoj mreži je dima više, pa se dobitku na 0,1 m ne može vjerovati. Kod je na grani `feature/gpu-kanali-sprat`; o nastavku odlučuje tim.
 
 ### Zgrada na 0,067 m je bila nestabilna
 

@@ -117,6 +117,8 @@ public:
     /// so some steps old. Empty until the first values arrive, and again after reset().
     void setProbes(const std::vector<std::array<int, 3>>& cells);
     const std::vector<float>& probeTemperatures() const;
+    /// The flow of each of ducts() where its fan reads it, m^3/s, + = along +x; read in the same way.
+    const std::vector<float>& ductFlows() const;
     /// Copies all fields to host memory and computes the same numbers as the CPU solver. Slow, on demand.
     Diagnostics diagnostics() const;
 

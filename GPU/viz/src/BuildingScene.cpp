@@ -15,6 +15,7 @@
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -182,6 +183,7 @@ bool BuildingScene::Setup() {
 //                                             as the mouse
 //   SMOKE_BUILDING_FINE=1   the 0.067 m grid
 //   SMOKE_BUILDING_DUCT=1   the ventilation ducts exist from the start, air goes round; 2 = smoke out, fresh air in
+//   SMOKE_BUILDING_DEMO=1   the demonstration of the ducts runs from the start (tab Ventilacija)
 //   SMOKE_BUILDING_EDIT=1   adds, changes and removes objects of every kind and reports whether the solver followed
 void BuildingScene::ReadDemoSettings() {
     if (const char* v = std::getenv("SMOKE_BUILDING_VIEW")) {
@@ -214,6 +216,7 @@ void BuildingScene::ReadDemoSettings() {
         m_fixedDirty              = true;
         RebuildDucts();
     }
+    m_startDemo = std::getenv("SMOKE_BUILDING_DEMO") != nullptr;
     if (std::getenv("SMOKE_BUILDING_EDIT")) CheckEditing();
     if (std::getenv("SMOKE_BUILDING_CLOSED"))
         for (DoorState& door : m_doorStates) door.open = door.goal = 0.0f;
@@ -308,6 +311,22 @@ void BuildingScene::LoadMeshes() {
         glass[w.storey].Add(lo, hi);
     }
     for (int s = 0; s < 2; ++s) m_glass[s] = glass[s].Build("BuildingGlass");
+    Soup blades, housing, open, closed;
+    blades.Add({-0.04f, -0.24f, -0.05f}, {0.04f, 0.24f, 0.05f});
+    blades.Add({-0.04f, -0.05f, -0.24f}, {0.04f, 0.05f, 0.24f});
+    housing.Add({-0.35f, -0.30f, -0.30f}, {0.35f, -0.27f, 0.30f});  // 0.7 m long, as the real one
+    housing.Add({-0.35f, 0.27f, -0.30f}, {0.35f, 0.30f, 0.30f});
+    housing.Add({-0.35f, -0.27f, -0.30f}, {0.35f, 0.27f, -0.27f});
+    housing.Add({-0.35f, -0.27f, 0.27f}, {0.35f, 0.27f, 0.30f});
+    for (const Duct& d : buildingDucts()) {
+        const float x = 0.5f * (kDamperFrom + kDamperTo), y = 0.5f * (d.lo.y + d.hi.y);
+        open.Add({x - 0.28f, y - 0.02f, d.lo.z + 0.02f}, {x + 0.28f, y + 0.02f, d.hi.z - 0.02f});  // the blade lies along the air
+        closed.Add({kDamperFrom - 0.02f, d.lo.y + 0.01f, d.lo.z + 0.01f}, {kDamperTo + 0.14f, d.hi.y - 0.01f, d.hi.z - 0.01f});  // thicker than the wall, or the wall would hide it
+    }
+    m_ductBlades    = blades.Build("BuildingDuctBlades");
+    m_ductHousing   = housing.Build("BuildingDuctHousing");
+    m_dampersOpen   = open.Build("BuildingDampersOpen");
+    m_dampersClosed = closed.Build("BuildingDampersClosed");
     m_ductBars.mesh = ground.Build("BuildingGrilles");  // replaced by RebuildDucts
     add(m_ductBars, m_ductBars.mesh.get(), "mat_building_grille", {0.72f, 0.74f, 0.77f});
     RebuildDucts();
@@ -317,39 +336,40 @@ void BuildingScene::RebuildDucts() {
     const Ventilation& v = m_building.ventilation;
     Soup bars;
     bool any = false;
+    const auto grille = [&](const auto& d, float a, float b) {  // in the bottom of the duct: the frame, then the bars across it
+        const float y0 = d.lo.y - kDuctWall - 0.03f, y1 = d.lo.y - kDuctWall + 0.02f, rim = 0.05f;
+        any = true;
+        bars.Add({a - rim, y0, d.lo.z - rim}, {b + rim, y1, d.lo.z});
+        bars.Add({a - rim, y0, d.hi.z}, {b + rim, y1, d.hi.z + rim});
+        bars.Add({a - rim, y0, d.lo.z}, {a, y1, d.hi.z});
+        bars.Add({b, y0, d.lo.z}, {b + rim, y1, d.hi.z});
+        for (float x = a + 0.1f; x < b - 0.05f; x += 0.1f) bars.Add({x - 0.01f, y0, d.lo.z}, {x + 0.01f, y1, d.hi.z});
+    };
+    const auto louvre = [&](const auto& d, float x0, float x1) {  // across an end of the duct
+        const float rim = 0.06f;
+        any = true;
+        bars.Add({x0, d.lo.y - rim, d.lo.z - rim}, {x1, d.lo.y, d.hi.z + rim});
+        bars.Add({x0, d.hi.y - 0.02f, d.lo.z - rim}, {x1, d.hi.y, d.hi.z + rim});
+        bars.Add({x0, d.lo.y, d.lo.z - rim}, {x1, d.hi.y, d.lo.z});
+        bars.Add({x0, d.lo.y, d.hi.z}, {x1, d.hi.y, d.hi.z + rim});
+        for (float y = d.lo.y + 0.1f; y < d.hi.y - 0.05f; y += 0.1f) bars.Add({x0, y - 0.015f, d.lo.z}, {x1, y + 0.015f, d.hi.z});
+    };
     for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
         const Duct& d = buildingDucts()[n];
         Soup metal;
         for (const Block& b : buildingDuctBlocks(v, n)) metal.Add(b.lo, b.hi);
         m_ducts[n] = metal.Build("BuildingDuct");
-        const float y0 = d.lo.y - kDuctWall - 0.03f, y1 = d.lo.y - kDuctWall + 0.02f;
-        for (std::size_t g = 0; g < d.grilles.size(); ++g) {
-            if (!v.open[n][g] || d.grilles[g].atEnd) continue;
-            any = true;
-            const float a = d.grilles[g].from, b = d.grilles[g].to, rim = 0.05f;
-            bars.Add({a - rim, y0, d.lo.z - rim}, {b + rim, y1, d.lo.z});  // the frame, then the bars across the duct
-            bars.Add({a - rim, y0, d.hi.z}, {b + rim, y1, d.hi.z + rim});
-            bars.Add({a - rim, y0, d.lo.z}, {a, y1, d.hi.z});
-            bars.Add({b, y0, d.lo.z}, {b + rim, y1, d.hi.z});
-            for (float x = a + 0.1f; x < b - 0.05f; x += 0.1f) bars.Add({x - 0.01f, y0, d.lo.z}, {x + 0.01f, y1, d.hi.z});
-        }
-        const auto louvre = [&](float x0, float x1) {  // across an end of the duct
-            const float rim = 0.06f;
-            any = true;
-            bars.Add({x0, d.lo.y - rim, d.lo.z - rim}, {x1, d.lo.y, d.hi.z + rim});
-            bars.Add({x0, d.hi.y - 0.02f, d.lo.z - rim}, {x1, d.hi.y, d.hi.z + rim});
-            bars.Add({x0, d.lo.y, d.lo.z - rim}, {x1, d.hi.y, d.lo.z});
-            bars.Add({x0, d.lo.y, d.hi.z}, {x1, d.hi.y, d.hi.z + rim});
-            for (float y = d.lo.y + 0.1f; y < d.hi.y - 0.05f; y += 0.1f) bars.Add({x0, y - 0.015f, d.lo.z}, {x1, y + 0.015f, d.hi.z});
-        };
-        louvre(d.hi.x, d.hi.x + 0.05f);  // on the outer face of the wall
-        if (d.grilles[0].atEnd && v.open[n][0]) louvre(d.grilles[0].from - 0.05f, d.grilles[0].from);
+        for (std::size_t g = 0; v.on && g < d.grilles.size(); ++g)
+            if (v.open[n][g] && !d.grilles[g].atEnd) grille(d, d.grilles[g].from, d.grilles[g].to);
+        if (!v.on) continue;
+        louvre(d, d.hi.x, d.hi.x + 0.05f);  // on the outer face of the wall
+        if (d.grilles[0].atEnd && v.open[n][0]) louvre(d, d.grilles[0].from - 0.05f, d.grilles[0].from);
     }
     if (any) {
         m_ductBars.mesh = bars.Build("BuildingGrilles");
         GetObject(m_ductBars.item).meshMulti = m_ductBars.mesh.get();
     }
-    GetObject(m_ductBars.item).flags.visible = any && v.on;
+    GetObject(m_ductBars.item).flags.visible = any;
 }
 
 // The rooms of scenes/Building.cpp with the furniture models of the house. Everything stands right at the walls: a gap
@@ -525,6 +545,7 @@ void BuildingScene::Reset() {
     for (auto& o : m_objects) o->source.Restart();
     m_reading = m_readingPeak = {};
     m_fuseCelsius.clear();
+    m_ductFlows.clear();
     if (m_building.ventilation.tripped) {  // a new start: the dampers are open again
         m_building.ventilation.tripped = false;
         m_fixedDirty = true;
@@ -543,6 +564,8 @@ void BuildingScene::Step() {
     smoke::gpuSceneSettings().ducts = buildingDuctAir(m_building.ventilation, m_solver->gridSize());
     smoke::gpuSceneSettings().probes = buildingFuses(m_building.ventilation, m_solver->gridSize());
     m_solver->step();
+    m_ductFlows   = smoke::gpuSceneSettings().ductFlows;
+    m_ductFanAngle = std::fmod(m_ductFanAngle + 9.0f * m_solver->params().dt, 6.2831853f);  // chosen by eye, a real fan is a blur
     m_fuseCelsius = smoke::gpuSceneSettings().probeValues;
     for (float& t : m_fuseCelsius) t = buildingCelsius(t, m_solver->params(), m_solver->gridSize());
     if (updateBuildingDampers(m_building.ventilation, m_fuseCelsius)) {
@@ -553,6 +576,68 @@ void BuildingScene::Step() {
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);
     if (m_measureWindow && m_solver->stepCount() % 10 == 0) MeasureWindow();
+    AdvanceDuctDemo();
+}
+
+// D43, step 4 of the ventilation: the kitchen burns while the air goes round, until a fusible link closes the dampers; then the exhaust.
+void BuildingScene::StartDuctDemo() {
+    if (m_ductDemo != DuctDemo::Off) StopDuctDemo("");
+    const auto fire = std::find_if(m_objects.begin(), m_objects.end(), [](const auto& o) { return o->Kind() == Kind::Source; });
+    if (fire == m_objects.end()) {
+        m_message = "Demo treba bar jedan izvor.";
+        return;
+    }
+    Reset();
+    Ventilation& v = m_building.ventilation;
+    v.on = v.fan = true;
+    v.damper  = Damper::Automatic;
+    v.tripped = false;
+    v.setExhaust(false);
+    m_building.windowsOpen[0] = false;
+    for (DoorState& door : m_doorStates) door.goal = 0.0f;
+    m_demoHeat                     = (*fire)->source.temperatureRate;
+    (*fire)->source.enabled        = true;
+    // As in smoke_gpu_duct, check 7: with the usual heat the fusible link stays near its limit.
+    (*fire)->source.temperatureRate = std::max(m_demoHeat, 20.0f);
+    m_ductDemo   = DuctDemo::Round;
+    m_demoTime   = 0.0f;
+    m_message    = "Demo 1/3: vatra, zrak kruzi, dim ide prema ostavi.";
+    m_fixedDirty = true;
+    RebuildDucts();
+}
+
+void BuildingScene::AdvanceDuctDemo() {
+    if (m_ductDemo == DuctDemo::Off) return;
+    Ventilation& v = m_building.ventilation;
+    m_demoTime += m_solver->params().dt;
+    const auto next = [&](DuctDemo part, const char* message) {
+        spdlog::info("[BuildingScene] demo, step {}: {}", m_solver->stepCount(), message);
+        m_ductDemo = part;
+        m_demoTime = 0.0f;
+        m_message  = message;
+    };
+    if (m_ductDemo == DuctDemo::Round) {
+        if (v.tripped) next(DuctDemo::Closed, "Demo 2/3: osigurac se istopio, zaklopke su zatvorene i ventilator stoji.");
+        else if (m_demoTime > 40.0f) StopDuctDemo("Demo prekinut: osigurac nije dosao do granice.");
+    } else if (m_ductDemo == DuctDemo::Closed && m_demoTime > 6.0f) {
+        v.setExhaust(true);
+        v.tripped    = false;
+        m_fixedDirty = true;
+        RebuildDucts();
+        next(DuctDemo::Exhaust, "Demo 3/3: odvod napolje, dim izlazi iz zgrade, svjez zrak ulazi.");
+    } else if (m_ductDemo == DuctDemo::Exhaust && m_demoTime > 20.0f) {
+        StopDuctDemo("Demo je gotov; odvod i dalje radi.");
+    }
+}
+
+void BuildingScene::StopDuctDemo(const char* message) {
+    m_ductDemo = DuctDemo::Off;
+    m_message  = message;
+    for (auto& o : m_objects)
+        if (o->Kind() == Kind::Source) {
+            o->source.temperatureRate = m_demoHeat;
+            break;
+        }
 }
 
 void BuildingScene::AdvanceFrame(float deltaTime) {
@@ -582,6 +667,7 @@ void BuildingScene::OnUpdate(float deltaTime, IInputProvider& input) {
     glm::vec3 moveDirection{0.0f};
     UpdateStandardCameraAndPlayer(deltaTime, input, m_cameraAnchor, moveDirection, 0.0f);
     ++m_frame;
+    if (m_startDemo && m_frame == 2) StartDuctDemo();
     if (m_demoFine && m_frame == 1) ApplyResolution(1);  // not in Setup: the settings of the scene are active only from here on
     if (m_demoDrag > 0) DemoDrag();
     else if (m_demoDt <= 0.0f) HandleMouse(input);  // a measurement must not depend on where the mouse is
@@ -703,6 +789,23 @@ void BuildingScene::DrawOverlays() {
             if (isWall(key.first) && key.second <= m_topStorey) draw(mesh.mesh.get(), mesh.colour, key.first == Part::InnerWall ? 0.16f : 0.09f);
     for (std::size_t s = 0; s < 2; ++s)
         if (!m_building.windowsOpen[s] && static_cast<int>(s) <= m_topStorey) draw(m_glass[s].get(), {0.55f, 0.80f, 1.0f}, 0.25f);
+    const Ventilation& air = m_building.ventilation;
+    if (air.on) {
+        // The fans and the dampers before the metal, which is see-through.
+        const auto fan = [&](const auto& duct, float from, float to, float direction, bool runs) {
+            const glm::vec3 centre{0.5f * (from + to), 0.5f * (duct.lo.y + duct.hi.y), 0.5f * (duct.lo.z + duct.hi.z)};
+            const glm::mat4 place = glm::translate(glm::mat4(1.0f), centre);
+            m_overlayShader->SetUniform("u_Model", place);
+            draw(m_ductHousing.get(), {0.30f, 0.33f, 0.38f}, 0.95f);
+            m_overlayShader->SetUniform("u_Model", glm::rotate(place, runs ? direction * m_ductFanAngle : 0.0f, glm::vec3(1.0f, 0.0f, 0.0f)));
+            draw(m_ductBlades.get(), runs ? glm::vec3(0.20f, 0.75f, 0.35f) : glm::vec3(0.55f, 0.55f, 0.58f), 0.95f);
+        };
+        const bool runs = air.fan && !air.dampersClosed();
+        fan(buildingDucts()[0], kDuctFanFrom, kDuctFanTo, 1.0f, runs);
+        fan(buildingDucts()[1], kFreshFanFrom, kFreshFanTo, -1.0f, runs && air.outside);
+        m_overlayShader->SetUniform("u_Model", glm::mat4(1.0f));
+        air.dampersClosed() ? draw(m_dampersClosed.get(), {0.90f, 0.15f, 0.10f}, 0.85f) : draw(m_dampersOpen.get(), {0.20f, 0.75f, 0.35f}, 0.85f);
+    }
     if (m_building.ventilation.on) {
         draw(m_ducts[0].get(), {0.95f, 0.62f, 0.35f}, 0.22f);  // supply: from the fire
         draw(m_ducts[1].get(), {0.45f, 0.65f, 0.90f}, 0.22f);  // return

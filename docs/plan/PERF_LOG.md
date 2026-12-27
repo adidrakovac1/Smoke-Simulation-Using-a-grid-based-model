@@ -1776,3 +1776,11 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Tačnost:** slika s preskakanjem i bez njega razlikuje se u 14 do 18 piksela van brojača FPS; dva pokretanja istog programa razlikuju se u 13 do 17.
 - **Ispravka alata:** `SMOKE_GPU_MEASURE` sada isključuje vsync. Na monitoru od 75 Hz je bez toga svaka slika trajala 13,3 ms i razlika se nije vidjela.
 - **Nije urađeno:** prepoznavanje da je dim kasnije nestao; poslije prvog izvora crta se do sljedećeg `Reset`. **Nije izmjereno:** PC-1.
+
+### GPU-022: čitanje protoka kanala za panel, PC-2: ZADRŽATI (nije radi brzine)
+
+- **Izmjena:** `TemperatureProbes` svakih 10 koraka kopira i brzinu u presjeku svakog kanala, bez čekanja GPU-a.
+- **Mjerenje:** 2026-12-27 / Ermin (Claude CLI) / PC-2, `smoke_gpu_compare --scena zgrada --koraci 90 --samo gpu --put compute --pritisak multigrid --kanal odvod`, 10 krugova naizmjenično poslije zagrijavanja. Medijan (min do max), ms:
+  prije (`2010dc3`) 4,23 (4,21 do 4,24), poslije 4,26 (4,23 do 4,28). S = 0,99, Δ = -0,6 %.
+- **Zaključak:** cijena je oko 0,03 ms, a rasponi se preklapaju. Bez kanala se ništa ne čita.
+- **Tačnost:** `smoke_gpu_duct` tačke 1 do 7 daju isti ispis kao prije, `smoke_gpu_check` kod 0.

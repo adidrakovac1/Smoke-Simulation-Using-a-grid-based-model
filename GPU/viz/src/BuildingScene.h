@@ -104,6 +104,9 @@ private:
     void  MeasureWindow();
     void  RebuildDucts();  ///< the picture of the ducts, after a grille has changed
     void  LogZones() const;
+    void  StartDuctDemo();   ///< the button "Demo": fire, air going round, the dampers close, exhaust
+    void  AdvanceDuctDemo(); ///< after every step
+    void  StopDuctDemo(const char* message);
     float CellSize() const;
 
     // ── Drawing ──
@@ -115,6 +118,7 @@ private:
     void DrawBuildingTab();
     void DrawDoors();
     void DrawVentilation();
+    void DrawDuctReading(const char* name, std::size_t number) const;  ///< flow and pressure of the fan; number: in buildingDuctAir()
     void DrawFurnitureTab();
     void DrawSourcesTab();
     void DrawSpeed();
@@ -130,6 +134,12 @@ private:
     // the settings of the sources alone, so nothing is read back from the GPU; smoke that has faded away is still drawn.
     bool                                m_smokePossible = false, m_drawAlways = false;  // SMOKE_BUILDING_DRAW_ALWAYS
     std::vector<float>                  m_fuseCelsius;  // of the two ducts; empty until the first reading
+    std::vector<float>                  m_ductFlows;    // m^3/s, GpuSolver::ductFlows()
+    float                               m_ductFanAngle = 0.0f;  // radians, only for the picture
+    enum class DuctDemo { Off, Round, Closed, Exhaust };
+    DuctDemo                            m_ductDemo = DuctDemo::Off;
+    float                               m_demoTime = 0.0f, m_demoHeat = 0.0f;  // simulated s in this part; the heat of the fire before it
+    bool                                m_startDemo = false;  // SMOKE_BUILDING_DEMO
     bool                                m_doorsLeak = true;
     float                               m_doorGap   = 1.0f;  // cm, all around a closed door; chosen, not measured
 
@@ -178,6 +188,8 @@ private:
     std::map<std::pair<smoke::scenes::Part, int>, PartMesh> m_parts;  // part, storey (2 = roof)
     PartMesh                                m_ground;
     std::shared_ptr<Mesh>                   m_ducts[2];    // D43, drawn see-through, so that the smoke inside is visible
+    std::shared_ptr<Mesh>                   m_ductBlades, m_ductHousing;  // a fan in a duct, around the origin
+    std::shared_ptr<Mesh>                   m_dampersOpen, m_dampersClosed;
     PartMesh                                m_ductBars;    // the bars of the grilles; thinner than a cell, only drawn
     std::vector<std::array<PartMesh, 4>>    m_doors;  // as buildingDoors(): frame, panels, metal, casing
     int                                     m_topStorey = 2;  // nothing above it is drawn: 0 or 1 in a view from above

@@ -1,7 +1,7 @@
 // smoke_gpu_duct (D43, GPU/README.md, section 13): do the ventilation ducts of the building carry air as they should?
 //
 //   smoke_gpu_duct [--celija 0.1] [--koraci 900] [--sve da|ne] [--uglovi da|ne] [--profil da|ne]
-//                  [--samo protok|geometrija|dim|zaklopke|vrata]
+//                  [--samo protok|geometrija|dim|zaklopke|vrata|citanje]
 //
 // Every door and window is closed and nothing burns; the fan in the duct for the smoke moves the air. Air is incompressible,
 // so what goes through one section of a duct must go through every other one, and come back through the return duct:
@@ -22,7 +22,8 @@
 //      and dampers that are closed from the start let no smoke through at all. (After closing, the amount behind them still goes up and
 //      down by some percent, because the advection does not keep it exactly: it is only printed.)
 //   8. doors open, as the window starts, with the exhaust: smoke leaves only through its own duct. The same without the fan in the duct for
-//      fresh air shows what that fan is for.
+//      fresh air shows what that fan is for, and the third row has a fire in the store and its grilles open.
+//   9. the flow that the panel of the window shows, read without waiting, is one that really was there.
 //
 // Exit codes: 0 = OK, 1 = a wrong result, 2 = no OpenGL context.
 
@@ -55,7 +56,7 @@ struct Options {
     bool  all     = false;  // every pressure solver, not only the one of the building window
     bool  corners = true;   // GpuSolver::setCornersByAxis, as in the building window; false = the rule of the CPU
     bool  profile = false;
-    std::string only;       // one group of checks: protok (1-3), geometrija (4), dim (5, 6), zaklopke (7), vrata (8); empty = all
+    std::string only;       // one group of checks: protok (1-3), geometrija (4), dim (5, 6), zaklopke (7), vrata (8), citanje (9); empty = all
 };
 
 int cellAt(float metres, float origin, float h) { return static_cast<int>(std::lround((metres - origin) / h)) + 1; }  // the first cell after it
@@ -604,13 +605,21 @@ bool checkOpenDoors(const smoke::GridSize& grid, const Options& o) {
     std::printf("8. odvod napolje, vrata otvorena kao na pocetku u prozoru, %d koraka\n   %-34s %14s %14s %16s\n", o.steps, "", "izaslo odvodom", "izaslo svjezim",
                 "protok svjezeg");
     bool ok = true;
-    for (const bool freshFan : {false, true}) {
+    // The last one: the grilles of the store open too, and a fire there (asked for in PR #22).
+    for (const int variant : {0, 1, 2}) {
+        const bool    freshFan = variant > 0, store = variant == 2;
         BuildingState state;
         state.ventilation.on = true;
         state.ventilation.setExhaust(true);
+        state.ventilation.open[0][2] = state.ventilation.open[1][2] = store;
         smoke::ObstacleGrid obstacles;
         buildingObstacles(state, grid, obstacles, false);
-        GpuSolver solver(grid, parameters(grid, true));
+        smoke::SmokeParams p = parameters(grid, true);
+        if (store) {
+            p.extraSources[0].radius          = buildingSources()[1].radius / kBuildingBoxSize.x;
+            p.extraSources[0].temperatureRate = 10.0f;
+        }
+        GpuSolver solver(grid, p);
         solver.ducts() = buildingDuctAir(state.ventilation, grid);
         if (!freshFan) solver.ducts()[1].fanLast = solver.ducts()[1].fanFirst - 1;
         choose(solver, {"", PressureMethod::Multigrid, buildingCycles(grid)});
@@ -627,10 +636,40 @@ bool checkOpenDoors(const smoke::GridSize& grid, const Options& o) {
             flow += flowAt(u, grid, buildingDucts()[1], cellAt(8.0f, kBuildingBoxMin.x, kBuildingBoxSize.x / static_cast<float>(grid.nx))) / (o.steps / kEvery);
         }
         const bool good = left[0] > 0.0 && left[1] < 0.01 * left[0] && flow < 0.0;
-        std::printf("   %-34s %14.1f %14.1f %11.3f m3/s  %s\n", freshFan ? "s ventilatorom u svjezem zraku" : "bez njega", left[0], left[1], flow,
+        std::printf("   %-34s %14.1f %14.1f %11.3f m3/s  %s\n", store ? "isto, gori i ostava, resetke otv." : freshFan ? "s ventilatorom u svjezem zraku" : "bez njega", left[0], left[1], flow,
                     !freshFan ? "(samo poredjenje)" : good ? "OK (granica 1 %)" : "NIJE PROSLO");
-        if (freshFan) ok = good;
+        if (freshFan) ok = good && ok;
     }
+    return ok;
+}
+
+// What the panel of the window shows (GpuSolver::ductFlows) must be the flow of one of the steps before.
+bool checkReadings(const smoke::GridSize& grid, const Options& o) {
+    Ventilation v;
+    v.on = true;
+    v.setExhaust(true);
+    GpuSolver solver(grid, parameters(grid, false));
+    solver.ducts() = buildingDuctAir(v, grid);
+    choose(solver, {"", PressureMethod::Multigrid, buildingCycles(grid)});
+    solver.setCornersByAxis(o.corners);
+    solver.setObstacles(sealedBuilding(grid, v));
+    std::vector<std::array<double, 2>> real;
+    std::vector<float>                 u, shown;
+    int  readings = 0;
+    bool honest   = true;
+    for (int s = 0; s < 90; ++s) {
+        solver.step(kDt);
+        solver.downloadVelocity(u);
+        real.push_back({flowAt(u, grid, buildingDucts()[0], solver.ducts()[0].flowAt), flowAt(u, grid, buildingDucts()[1], solver.ducts()[1].flowAt)});
+        if (solver.ductFlows().empty() || solver.ductFlows() == shown) continue;
+        shown = solver.ductFlows();
+        ++readings;
+        honest = honest && shown.size() == 2 && std::any_of(real.begin(), real.end(), [&](const auto& r) {
+            return std::fabs(r[0] - double(shown[0])) < 1e-4 && std::fabs(r[1] - double(shown[1])) < 1e-4; });
+    }
+    const bool ok = honest && readings > 0;
+    std::printf("9. protok za panel: %d citanja, zadnje %.3f i %.3f m3/s, %s  %s\n", readings, shown.empty() ? 0.0 : double(shown[0]), shown.size() < 2 ? 0.0 : double(shown[1]),
+                honest ? "sva tacna" : "NEKO POGRESNO", ok ? "OK" : "NIJE PROSLO");
     return ok;
 }
 
@@ -646,10 +685,10 @@ int main(int argc, char** argv) {
         else if (name == "--sve" && (value == "da" || value == "ne")) o.all = value == "da";
         else if (name == "--uglovi" && (value == "da" || value == "ne")) o.corners = value == "da";
         else if (name == "--profil" && (value == "da" || value == "ne")) o.profile = value == "da";
-        else if (name == "--samo" && (value == "protok" || value == "geometrija" || value == "dim" || value == "zaklopke" || value == "vrata")) o.only = value;
+        else if (name == "--samo" && (value == "protok" || value == "geometrija" || value == "dim" || value == "zaklopke" || value == "vrata" || value == "citanje")) o.only = value;
         else known = false;
         if (!known) {
-            std::printf("Nepoznata opcija ili vrijednost: %s %s\nsmoke_gpu_duct [--celija 0.1] [--koraci 900] [--sve da|ne] [--uglovi da|ne] [--profil da|ne] [--samo protok|geometrija|dim|zaklopke|vrata]\n", name.c_str(), value.c_str());
+            std::printf("Nepoznata opcija ili vrijednost: %s %s\nsmoke_gpu_duct [--celija 0.1] [--koraci 900] [--sve da|ne] [--uglovi da|ne] [--profil da|ne] [--samo protok|geometrija|dim|zaklopke|vrata|citanje]\n", name.c_str(), value.c_str());
             return 1;
         }
     }
@@ -669,6 +708,7 @@ int main(int argc, char** argv) {
         if (wanted("dim")) ok = checkSmoke(grid, o) && ok;
         if (wanted("zaklopke")) ok = checkDampers(grid, o) && ok;
         if (wanted("vrata")) ok = checkOpenDoors(grid, o) && ok;
+        if (wanted("citanje")) ok = checkReadings(grid, o) && ok;
         std::printf(ok ? "OK\n" : "NIJE PROSLO.\n");
         return ok ? 0 : 1;
     } catch (const std::exception& e) {
