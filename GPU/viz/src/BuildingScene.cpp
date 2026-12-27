@@ -172,6 +172,8 @@ bool BuildingScene::Setup() {
 // Unattended checks (with SMOKE_SCENE_SHOT_*, main.cpp):
 //   SMOKE_BUILDING_VIEW=<key in Places()>, e.g. office   SMOKE_BUILDING_SOLID=1  opaque walls
 //   SMOKE_BUILDING_DOOR=N   at frame N the fire door closes    SMOKE_BUILDING_LOG=1  smoke per zone every 100 frames
+//   SMOKE_BUILDING_SOURCES=0   every source off: an empty building
+//   SMOKE_BUILDING_DRAW_ALWAYS=1   the smoke is drawn even when there is none, to compare pictures and times
 //   SMOKE_BUILDING_FANS=0   every fan off                      SMOKE_BUILDING_SELECT=n  object n is selected
 //   SMOKE_BUILDING_CLOSED=1  every door closed from the start  SMOKE_BUILDING_LEAK=cm   gap around closed doors, 0 = tight
 //   SMOKE_BUILDING_FAN=x,y,z,yaw,pitch,speed   the first fan   SMOKE_BUILDING_AIR=N   at frame N the room is aired
@@ -191,6 +193,9 @@ void BuildingScene::ReadDemoSettings() {
     if (std::getenv("SMOKE_BUILDING_SOLID")) SetWallsTransparent(false);
     if (const char* fans = std::getenv("SMOKE_BUILDING_FANS"); fans && std::atoi(fans) == 0)
         for (auto& o : m_objects) o->fan.enabled = false;
+    if (const char* sources = std::getenv("SMOKE_BUILDING_SOURCES"); sources && std::atoi(sources) == 0)
+        for (auto& o : m_objects) o->source.enabled = false;
+    m_drawAlways = std::getenv("SMOKE_BUILDING_DRAW_ALWAYS") != nullptr;
     if (const char* fan = std::getenv("SMOKE_BUILDING_FAN"))
         for (auto& o : m_objects)
             if (o->Kind() == Kind::Fan) {
@@ -507,6 +512,7 @@ void BuildingScene::ApplyResolution(int choice) {
     smoke::gpuSceneSettings().pressure.cycles = buildingCycles(m_solver->gridSize());
     spdlog::info("[BuildingScene] cells of {:.3f} m, {} multigrid cycles per step", CellSize(), smoke::gpuSceneSettings().pressure.cycles);
     m_solver->params().buoyancyBeta *= before / CellSize();
+    m_smokePossible = false;  // the new fields are empty
     for (auto& o : m_objects) o->source.Restart();
     m_reading = m_readingPeak = {};
     m_fixedDirty = true;
@@ -515,6 +521,7 @@ void BuildingScene::ApplyResolution(int choice) {
 
 void BuildingScene::Reset() {
     m_solver->reset();
+    m_smokePossible = false;
     for (auto& o : m_objects) o->source.Restart();
     m_reading = m_readingPeak = {};
     m_fuseCelsius.clear();
@@ -529,6 +536,7 @@ void BuildingScene::Step() {
     // m_inMotion: one more update after everything has stopped takes the velocity away.
     if (m_fixedDirty || m_restDirty || m_inMotion || m_moving >= 0 || DoorsWaiting()) UpdateObstacles();
     SyncSolverParams();
+    m_smokePossible = m_smokePossible || AnySourceEmitting();
     smoke::gpuSceneSettings().gap = {0.01f * m_doorGap / CellSize(), kDoorMiddle / CellSize(), (kStorey + kDoorMiddle) / CellSize()};
     smoke::gpuSceneSettings().fanJet = {.seenFromMiddle = true, .rimBoost = m_rimBoost};
     smoke::gpuSceneSettings().cornersByAxis = m_building.ventilation.on;  // the sharp edges of the ducts
@@ -646,7 +654,7 @@ void BuildingScene::LogZones() const {
 }
 
 void BuildingScene::OnPostRender() {
-    if (m_state.enabled) {
+    if (m_state.enabled && (m_smokePossible || m_drawAlways)) {
         m_densityTexture.Upload(m_solver->density());
         smoke::SmokeDrawing& drawing = smoke::gpuSceneSettings().drawing;
         drawing.clipTop = m_topStorey == 0 ? kStorey - 0.1f : 1.0e9f;  // from above: not the smoke of the upper floor

@@ -29,6 +29,7 @@
 #include "smokeviz/SmokeScene.h"
 
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
@@ -124,6 +125,7 @@ void measureDrawing(Application& app, Scene& scene, smoke::GpuSceneSettings& set
     };
     const Way ways[] = {{"base", {false, 0}},       {"half", {true, 0}},       {"light1", {false, 1}}, {"light2", {false, 2}},
                         {"half_light1", {true, 1}}, {"half_light2", {true, 2}}};
+    glfwSwapInterval(0);  // no waiting for the monitor: at 75 Hz every frame shorter than 13.3 ms would measure the same
     const auto frame = [&] {
         const auto start = std::chrono::steady_clock::now();
         app.Update(scene);

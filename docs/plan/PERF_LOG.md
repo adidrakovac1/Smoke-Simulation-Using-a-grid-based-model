@@ -1739,3 +1739,40 @@ Samo **crtanje**. Korak simulacije se ne mijenja, pa ovo nije ubrzanje simulacij
 - **Tačnost:** `smoke_gpu_check` i `smoke_gpu_compare` kod 0. D41 je isti bit po bit. **D42 na Macu nije:** 230 911 od 9 541 800 vrijednosti je drugačije, najviše 6,7e-6 pri najvećoj gustini 4,98 (granica testa je 1e-4 najveće gustine). Na PC-2 je bilo 0.
   Vjerovatno drajver u spojenom shaderu drugačije zaokruži praćenje unazad; to nije dokazano. L1 prema CPU-u na 64³ je najviše 2,5e-7 na 10. i 3,0e-5 na 100. koraku.
 - **Nije izmjereno:** druge mreže.
+
+### GPU-020: koliko ventilacioni kanali usporavaju korak (D43, D44), PC-2: NEMA MJERLJIVE RAZLIKE
+
+- **Pitanje (korak 5 iz PR-a #22):** koliko koštaju pravilo za uglove (D44) i kanali s ventilatorima, trenjem i hlađenjem (D43)?
+- **Mjerenje:** 2026-12-27 / Ermin (Claude CLI) / PC-2 (RTX 4060 Ti, Ryzen 5 5500), put `compute`, Release, kod kao `72effdb`. `smoke_gpu_compare --scena zgrada --koraci 90 --samo gpu --put compute --pritisak multigrid`,
+  10 krugova naizmjenično poslije kruga zagrijavanja, prozor zatvoren. Medijan 10 pokretanja, ms (min do max):
+
+| Varijanta | Korak | S | Δ |
+| :--- | ---: | ---: | ---: |
+| osnova (`--uglovi ne`) | 4,34 (4,18 do 4,55) | 1 | |
+| samo D44 (`--uglovi da`) | 4,35 (4,20 do 4,46) | 1,00 | -0,2 % |
+| `--kanal kruzenje` | 4,32 (4,23 do 4,62) | 1,00 | 0,3 % |
+| `--kanal odvod` | 4,35 (4,28 do 4,84) | 1,00 | -0,3 % |
+
+- **Zaključak:** razlike su manje od rasipanja, a rasponi se preklapaju. Zato `--faze` nije trebao.
+- **Tačnost na istom kodu:** `smoke_gpu_check` kod 0 na oba puta, `smoke_gpu_duct` tačke 1 do 8 OK na 0,1 i 0,0667 m (put `compute`).
+- **Nije izmjereno:** PC-1 (put `fragment`), finija mreža.
+
+### GPU-021: dim se ne crta kad ga sigurno nema, PC-2: ZADRŽATI
+
+- **Hipoteza:** prazna zgrada ne treba prolaz za svjetlo ni zrake kroz cijelu kutiju. S vatrom se ne očekuje dobitak.
+- **Izmjena:** `BuildingScene` ne crta dim od `Reset` (ili promjene mreže) dok prvi izvor ne počne emitovati. Zavisi samo od postavki izvora, pa procesor ne čeka GPU. Simulacija radi i dalje.
+- **Mjerenje:** 2026-12-27 / Ermin (Claude CLI) / PC-2, `SMOKE_GPU_MEASURE=10`, način `half_light1` (zadani), 1280x720, 3 pokretanja naizmjenično. "Prije" je isti program sa `SMOKE_BUILDING_DRAW_ALWAYS=1`.
+  Cijela slika sa simulacijom, medijan tri medijana, ms (najmanje do najviše):
+
+| Scena, pogled | Prije | Poslije | S | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| prazna, hodnik | 6,49 (5,82 do 8,09) | 5,75 (5,28 do 6,97) | **1,13** | 11,4 % |
+| prazna, izvana | 6,42 (5,77 do 7,62) | 5,59 (5,12 do 6,84) | **1,15** | 13,0 % |
+| vatra, hodnik | 6,59 (6,04 do 7,63) | 6,89 (6,05 do 7,82) | 0,96 | -4,5 % |
+| vatra, izvana | 6,42 (5,84 do 7,75) | 6,50 (5,82 do 7,74) | 0,99 | -1,2 % |
+
+- **S vatrom:** isti kod se izvršava prije i poslije, pa je ta razlika rasipanje mjerenja. Raspon pojedinačnih slika se i kod prazne zgrade preklapa, ali su sva tri medijana poslije manja od sva tri prije.
+- Bez simulacije (`frozen`), prazan hodnik: 1,85 → 1,12 ms.
+- **Tačnost:** slika s preskakanjem i bez njega razlikuje se u 14 do 18 piksela van brojača FPS; dva pokretanja istog programa razlikuju se u 13 do 17.
+- **Ispravka alata:** `SMOKE_GPU_MEASURE` sada isključuje vsync. Na monitoru od 75 Hz je bez toga svaka slika trajala 13,3 ms i razlika se nije vidjela.
+- **Nije urađeno:** prepoznavanje da je dim kasnije nestao; poslije prvog izvora crta se do sljedećeg `Reset`. **Nije izmjereno:** PC-1.

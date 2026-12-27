@@ -126,6 +126,9 @@ private:
     std::unique_ptr<smoke::SmokeSolver> m_solver;
     smoke::scenes::BuildingState        m_building;  // windows; its door is only for the measuring programs
     std::vector<smoke::scenes::DoorState> m_doorStates;
+    // False only while there can be no smoke: from a reset until the first source emits. The drawing is skipped then. It depends on
+    // the settings of the sources alone, so nothing is read back from the GPU; smoke that has faded away is still drawn.
+    bool                                m_smokePossible = false, m_drawAlways = false;  // SMOKE_BUILDING_DRAW_ALWAYS
     std::vector<float>                  m_fuseCelsius;  // of the two ducts; empty until the first reading
     bool                                m_doorsLeak = true;
     float                               m_doorGap   = 1.0f;  // cm, all around a closed door; chosen, not measured

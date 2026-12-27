@@ -381,6 +381,9 @@ Vrijeme cijele slike dok simulacija radi (PC-1, medijan 10 ponavljanja; sve u PE
 | zgrada, izvana | 35,6 ms (28 FPS) | 30,3 ms (33 FPS) |
 | kuća | 48,8 ms (20 FPS) | 22,2 ms (45 FPS) |
 
+**Prazna zgrada (GPU-021).** Od `Reset` dok se prvi izvor ne upali dima sigurno nema, pa se ne crta (`BuildingScene::m_smokePossible`). Slika je ista, a cijela slika na PC-2 traje 11 do 13 % kraće. Simulacija radi i dalje, jer ventilatori i kanali pokreću zrak i bez dima.
+Za poređenje: `SMOKE_BUILDING_SOURCES=0` (svi izvori ugašeni) i `SMOKE_BUILDING_DRAW_ALWAYS=1` (crtaj uvijek).
+
 **Ovo nije ubrzanje simulacije.** S prema CPU-u se računa samo iz koraka (`smoke_gpu_compare`). FPS CPU i GPU programa se zato ne smije porediti kao
 dokaz ubrzanja: GPU program sada i crta drugačije.
 
@@ -627,7 +630,7 @@ na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, 
 4. Demo jednim klikom: vatra, kruženje, zatvaranje zaklopki, pa odvod. Sa zadanom vatrom na 0,067 m osigurač ne dođe do 72 °C, pa demo treba jaču toplotu izvora.
 
 **Korak 5, mjerenje.** `smoke_gpu_compare --scena zgrada --samo gpu --pritisak multigrid` je osnova; uz nju `--uglovi da` (samo D44) i `--kanal kruzenje` ili `--kanal odvod` (kanali, s D44). Najmanje 10 krugova naizmjenično, pa unos u `PERF_LOG.md` i
-`perf/results.csv`. Prozor `smoke_gpu_viz` mora biti zatvoren: na Macu je uz otvoren prozor ista osnova bila oko 36 umjesto 20 ms. Uticaj kanala još nije izmjeren.
+`perf/results.csv`. Prozor `smoke_gpu_viz` mora biti zatvoren: na Macu je uz otvoren prozor ista osnova bila oko 36 umjesto 20 ms. Izmjereno na PC-2 (GPU-020): ni D44 ni kanali ne usporavaju korak mjerljivo.
 
 ### Zgrada na 0,067 m je bila nestabilna
 
