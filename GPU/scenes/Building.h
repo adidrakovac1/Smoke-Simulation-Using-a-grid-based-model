@@ -3,6 +3,7 @@
 #include "smoke/GridSize.h"
 #include "smoke/Obstacles.h"
 #include "smoke/SmokeParams.h"
+#include "smokegpu/DuctAir.h"
 
 #include <array>
 #include <cstddef>
@@ -82,7 +83,7 @@ struct Ventilation {
     /// Per duct and grille, true = open. The living room is only passed through at the start.
     std::array<std::array<bool, 3>, 2> open{{{true, false, true}, {true, false, true}}};
     bool outside = false;  ///< both flaps are open
-    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctFan()
+    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctAir()
 
     /// The two ways to use it: true = smoke out and fresh air in, false = round between the kitchen and the store.
     void setExhaust(bool exhaust) {
@@ -93,9 +94,16 @@ struct Ventilation {
 /// The sheet metal of one duct, closed grilles and flaps included: what the solver sees as solid and what is drawn.
 std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_t duct);
 
-/// The fan in the duct for the smoke, above the living room: it fills the duct and blows towards the store and the outside.
-/// An ordinary fan with a chosen speed of 3 m/s, for now: it does not know the resistance of the duct.
-SmokeFan buildingDuctFan(const GridSize& grid);
+/// The fan in the duct for the smoke, above the living room, blows towards the store and the outside. Systemair MUB 042
+/// 500EV, 230 V: the greatest flow is from its data sheet, the pressure with no flow is read off its curve there.
+inline constexpr float kDuctFanFlow     = 2.088f;  ///< m^3/s
+inline constexpr float kDuctFanPressure = 511.0f;  ///< Pa
+/// Where it pushes, metres along x. Longer than the real fan (0.7 m): the air moves with the force of a step before the pressure is
+/// solved, and so a part of the push is lost, about  dt^2 * acceleration / length  (GPU/README.md, section 13).
+inline constexpr float kDuctFanFrom = -3.0f, kDuctFanTo = -1.0f;
+inline constexpr float kDuctRoughness = 0.00009f;  ///< metres, galvanized steel
+/// Friction in both ducts and the fan, for GpuSolver::ducts(). Empty while the ventilation is off.
+std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const GridSize& grid);
 
 /// Everything that can change while the scene runs.
 struct BuildingState {

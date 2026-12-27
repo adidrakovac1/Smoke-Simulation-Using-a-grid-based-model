@@ -223,18 +223,31 @@ std::vector<Block> buildingDuctBlocks(const Ventilation& ventilation, std::size_
     return b;
 }
 
-SmokeFan buildingDuctFan(const GridSize& grid) {
-    const Duct& d = buildingDucts()[0];
-    SmokeFan f;
-    f.x        = (-3.0f - kBuildingBoxMin.x) / kBuildingBoxSize.x;
-    f.y        = (0.5f * (d.lo.y + d.hi.y) - kBuildingBoxMin.y) / kBuildingBoxSize.y;
-    f.z        = (0.5f * (d.lo.z + d.hi.z) - kBuildingBoxMin.z) / kBuildingBoxSize.z;
-    f.radius   = 0.45f / kBuildingBoxSize.x;  // reaches the corners of the duct, stays inside its walls
-    f.reach    = 1.0f / kBuildingBoxSize.x;
-    f.spread   = 0.0f;
-    f.speed    = 3.0f / cellSize(grid);
-    f.response = 8.0f;
-    return f;
+std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const GridSize& grid) {
+    std::vector<gpu::DuctAir> air;
+    if (!ventilation.on) return air;
+    const float h = cellSize(grid);
+    const auto  cells = [&](float metres, float origin) { return static_cast<int>(std::lround((metres - origin) / h)); };  // cells before it
+    for (std::size_t n = 0; n < buildingDucts().size(); ++n) {
+        const Duct&  d = buildingDucts()[n];
+        gpu::DuctAir a;
+        a.first     = {cells(d.lo.x, kBuildingBoxMin.x) + 1, cells(d.lo.y, kBuildingBoxMin.y) + 1, cells(d.lo.z, kBuildingBoxMin.z) + 1};
+        a.last      = {cells(d.hi.x, kBuildingBoxMin.x), cells(d.hi.y, kBuildingBoxMin.y), cells(d.hi.z, kBuildingBoxMin.z)};
+        const float height = d.hi.y - d.lo.y, width = d.hi.z - d.lo.z;
+        a.cellSize  = h;
+        a.diameter  = 2.0f * height * width / (height + width);
+        a.roughness = kDuctRoughness;
+        if (n == 0 && ventilation.fan) {
+            a.fanFirst     = cells(kDuctFanFrom, kBuildingBoxMin.x) + 1;
+            a.fanLast      = cells(kDuctFanTo, kBuildingBoxMin.x);
+            a.flowAt       = cells(kDuctFanFrom - 1.0f, kBuildingBoxMin.x);  // 1 m before the fan
+            a.fanDirection = static_cast<float>(d.flow);
+            a.fanPressure  = kDuctFanPressure;
+            a.fanFlow      = kDuctFanFlow;
+        }
+        air.push_back(a);
+    }
+    return air;
 }
 
 const std::vector<Window>& buildingWindows() {

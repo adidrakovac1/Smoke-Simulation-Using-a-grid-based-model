@@ -526,6 +526,7 @@ void BuildingScene::Step() {
     smoke::gpuSceneSettings().gap = {0.01f * m_doorGap / CellSize(), kDoorMiddle / CellSize(), (kStorey + kDoorMiddle) / CellSize()};
     smoke::gpuSceneSettings().fanJet = {.seenFromMiddle = true, .rimBoost = m_rimBoost};
     smoke::gpuSceneSettings().cornersByAxis = m_building.ventilation.on;  // the sharp edges of the ducts
+    smoke::gpuSceneSettings().ducts = buildingDuctAir(m_building.ventilation, m_solver->gridSize());
     m_solver->step();
     for (auto& o : m_objects)
         if (o->Kind() == Kind::Source) o->source.Advance(m_solver->params().dt);

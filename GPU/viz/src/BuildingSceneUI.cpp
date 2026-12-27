@@ -186,10 +186,10 @@ void BuildingScene::DrawVentilation() {
         }
         ImGui::PopID();
     }
-    ImGui::Checkbox("Ventilator u kanalu", &v.fan);  // read by SyncSolverParams before every step
+    ImGui::Checkbox("Ventilator u kanalu", &v.fan);  // read by Step
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Systemair MUB 042: najvise %.2f m3/s bez otpora, %.0f Pa bez protoka.", double(kDuctFanFlow), double(kDuctFanPressure));
     ImGui::EndDisabled();
-    if (v.on && v.fan && CountKind(Kind::Fan) >= smoke::kMaxFans)
-        ImGui::TextWrapped("U sceni je vec %d ventilatora, pa onaj u kanalu ne radi. Ukloni jedan.", smoke::kMaxFans);
     if (!changed) return;
     m_fixedDirty = true;
     RebuildDucts();

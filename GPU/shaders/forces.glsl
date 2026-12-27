@@ -13,6 +13,10 @@ uniform vec4  fanBlow[8];    // speed, share of the gap closed in this step, spr
 uniform bool  fanSeenFromMiddle;  // FanJet.h
 uniform float fanRimBoost;
 
+#ifdef DUCTS  // a variant of its own, so that nothing changes without ducts
+#include "ducts.glsl"
+#endif
+
 // Is there a solid cell between the fan's face (point from) and the cell? The first 2.5 cells are skipped: the
 // fan's own body may be there. Same walk as hiddenBySolid in Solver/src/stages/Forces.cpp.
 bool hiddenBySolid(vec3 from, vec3 cell) {
@@ -48,5 +52,8 @@ vec4 cellValue(ivec3 ghost) {
         if (fanBlow[f].w > 0.0 && hiddenBySolid(from, vec3(c))) continue;
         u += min(1.0, fanBlow[f].y * (1.0 + fanRimBoost * off2 / (rc * rc))) * (target - along) * n;
     }
+#ifdef DUCTS
+    u = ductForces(c, u, dt);
+#endif
     return vec4(wallSign(ghost) * u, 0.0);
 }

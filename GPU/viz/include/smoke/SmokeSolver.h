@@ -10,6 +10,7 @@
 #include "smoke/SmokeParams.h"
 #include "smoke/SolverConfig.h"
 #include "smoke/StepTimings.h"
+#include "smokegpu/DuctAir.h"
 #include "smokegpu/FanJet.h"
 #include "smokegpu/Gap.h"
 #include "smokegpu/PressureSettings.h"
@@ -54,6 +55,7 @@ struct GpuSceneSettings {
     gpu::Gap              gap;
     gpu::FanJet           fanJet;
     bool                  cornersByAxis = false;  ///< GpuSolver::setCornersByAxis
+    std::vector<gpu::DuctAir> ducts;  ///< GpuSolver::ducts
     bool                  sourcesAsSpheres = false;  ///< off: gpu::SourceShape::Fire
     int                   sourceCount = 1;  ///< written by step(): how many sources the scene has
 };

@@ -190,6 +190,8 @@ struct GpuSolver::Impl {
     bool  moves               = false;
     Gap   gap;
     FanJet fanJet;
+    std::vector<DuctAir>        ducts;
+    std::unique_ptr<GridKernel> ductForces, ductCalm;  // forces.glsl with DUCTS, vorticity.glsl with NOTHING; made when there are ducts for the first time
     bool  hasGaps             = false;  // some cell has kGapBit
     float porousDrag          = 0.0f;
     float porousDensityFilter = 0.0f;
@@ -281,6 +283,47 @@ struct GpuSolver::Impl {
         runInto(c, colour->tint, colour->tint0, box);
     }
 
+    // forces.glsl with the ducts, and their uniforms.
+    const GridKernel& useDuctForces() {
+        if (!ductForces) {
+            auto        kernel = std::make_unique<GridKernel>(), calm = std::make_unique<GridKernel>();
+            std::string error;
+            if (!kernel->load("forces.glsl", path, CellFormat::RGBA, error, "DUCTS") || !calm->load("vorticity.glsl", path, CellFormat::R, error, "NOTHING"))
+                throw std::runtime_error("GpuSolver: " + error);
+            ductForces = std::move(kernel);
+            ductCalm   = std::move(calm);
+        }
+        float first[kMaxDucts * 4], last[kMaxDucts * 4], fan[kMaxDucts * 4], flowAt[4] = {};
+        static_assert(kMaxDucts == 4);  // ductFlowAt is one vec4
+        const int count = std::min(static_cast<int>(ducts.size()), kMaxDucts);
+        for (int n = 0; n < count; ++n) {
+            const DuctAir& d = ducts[static_cast<std::size_t>(n)];
+            for (std::size_t a = 0; a < 3; ++a) {
+                first[4 * static_cast<std::size_t>(n) + a] = static_cast<float>(d.first[a]);
+                last[4 * static_cast<std::size_t>(n) + a]  = static_cast<float>(d.last[a]);
+            }
+            first[4 * n + 3] = d.diameter;
+            flowAt[n]        = static_cast<float>(d.flowAt);
+            last[4 * n + 3]  = d.roughness;
+            const float h      = d.cellSize;
+            const float area   = h * h * static_cast<float>((d.last[1] - d.first[1] + 1) * (d.last[2] - d.first[2] + 1));
+            const float length = h * static_cast<float>(std::max(1, d.fanLast - d.fanFirst + 1));
+            const float values[4] = {static_cast<float>(d.fanFirst), static_cast<float>(d.fanLast), d.fanPressure / (kAirDensity * length),
+                                     d.fanDirection * d.fanFlow / area};
+            std::copy_n(values, 4, fan + 4 * n);
+        }
+        const GridKernel& k = *ductForces;
+        k.use();
+        k.set("ductCount", count);
+        k.set("ductCell", ducts.front().cellSize);
+        k.set("ductViscosity", kAirViscosity);
+        k.set4Array("ductFirst[0]", count, first);
+        k.set4Array("ductLast[0]", count, last);
+        k.set4Array("ductFan[0]", count, fan);
+        k.set4Array("ductFlowAt", 1, flowAt);
+        return k;
+    }
+
     void applyForces(float dt) {
         float centre[kMaxFans * 4], axis[kMaxFans * 4], blow[kMaxFans * 4];
         int   count = 0;
@@ -301,7 +344,7 @@ struct GpuSolver::Impl {
             std::copy_n(values[2], 4, blow + 4 * count);
             ++count;
         }
-        const GridKernel& k = kernels.forces;
+        const GridKernel& k = ducts.empty() ? kernels.forces : useDuctForces();
         k.use();
         k.setInput("velocity", 0, f->velocity);
         k.setInput("scalars", 1, f->scalars);
@@ -322,6 +365,13 @@ struct GpuSolver::Impl {
             kernels.vorticity.use();
             kernels.vorticity.setInput("velocity", 0, f->velocity);
             kernels.vorticity.run(f->vorticity, CellBox::all(f->vorticity));
+            // No confinement in the ducts: it would push along them as well, and the friction formula already holds for swirling air.
+            // The walls (one cell around) too, because confinement looks at the neighbours.
+            for (std::size_t n = 0; n < ducts.size() && n < static_cast<std::size_t>(kMaxDucts); ++n) {
+                const DuctAir& d = ducts[n];
+                ductCalm->use();
+                ductCalm->run(f->vorticity, CellBox{d.first[0] - 1, d.first[1] - 1, d.first[2] - 1, d.last[0] - d.first[0] + 3, d.last[1] - d.first[1] + 3, d.last[2] - d.first[2] + 3});
+            }
             const bool        withSolids = fused && hasObstacles();
             const GridKernel& c          = withSolids ? walls().confinement : kernels.confinement;
             c.use();
@@ -707,6 +757,7 @@ const SourceColours&    GpuSolver::sourceColours() const { return impl_->sourceC
 SourceShape&            GpuSolver::sourceShape() { return impl_->sourceShape; }
 Gap&                    GpuSolver::gap() { return impl_->gap; }
 FanJet&                 GpuSolver::fanJet() { return impl_->fanJet; }
+std::vector<DuctAir>&   GpuSolver::ducts() { return impl_->ducts; }
 
 PressureMeasurement GpuSolver::measurePressure(const SmokeParams& params, const PressureSettings& settings) {
     Impl& s = *impl_;
@@ -873,6 +924,7 @@ DensityView GpuSolver::density() const {
 }
 
 void GpuSolver::downloadVelocity(std::vector<float>& out) const { impl_->f->velocity.download(out); }
+void GpuSolver::downloadPressure(std::vector<float>& out) const { impl_->f->pressure.download(out); }
 
 // Same formulas as computeDiagnostics on the CPU (Solver/src/DiagnosticsCompute.cpp).
 Diagnostics GpuSolver::diagnostics() const {

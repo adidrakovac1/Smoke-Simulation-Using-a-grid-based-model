@@ -480,8 +480,7 @@ GPU/
 
 ## 13. Ventilacioni kanal (D43, D44)
 
-**Stanje:** urađen je korak 1: kanali, rešetke, izlaz napolje i dva režima. Slijede ventilator i trenje, hlađenje dima i zaklopka, pa mjerenje koraka. Ventilator u kanalu je zasad običan `SmokeFan` s izabranom brzinom od 3 m/s i ne zna za
-otpor kanala.
+**Stanje:** urađeni su korak 1 (kanali, rešetke, izlaz napolje, dva režima) i korak 2 (ventilator s krivom i trenje). Slijede hlađenje dima i zaklopka, panel, pa mjerenje koraka.
 
 **Šta je to.** Dva prava kanala pod plafonom prizemlja, kroz zidove između soba i kroz istočni zid napolje. Unutra su 0,6 x 0,6 m, zidovi su 0,2 m. Opis je u `scenes/Building.h` (`buildingDucts`, `Ventilation`).
 
@@ -494,7 +493,7 @@ otpor kanala.
 | Kruženje | zatvorene | otvorena | zrak kruži između kuhinje i ostave i nosi dim tamo |
 | Odvod napolje | otvorene | zatvorena | dim izlazi iz zgrade, svjež zrak ulazi u kuhinju |
 
-**Zašto dva kanala.** Zrak je u modelu nestišljiv (div u = 0), pa u zatvorenu sobu ne može ući ako nema kuda izaći. Procjepi oko vrata ne pomažu: kroz njih ide dim, ali ne i protok zraka (D35). Kad se drugi kanal zatvori, protok padne na 0,1 %.
+**Zašto dva kanala.** Zrak je u modelu nestišljiv (div u = 0), pa u zatvorenu sobu ne može ući ako nema kuda izaći. Procjepi oko vrata ne pomažu: kroz njih ide dim, ali ne i protok zraka (D35). Kad se drugi kanal zatvori, protok padne na najviše 2 %.
 
 **Kako je povezano.** `buildingObstacles` prvo iskopa zrak kanala kroz zidove, pa oko njega upiše lim i zatvorene klapne kao čvrste ćelije. Sve mjere su umnošci od 0,2 m, pa padaju na cijele ćelije i na 0,1 i na 0,067 m. Dim vani blijedi kao
 ispred prozora (`Outflow`). Kanal je zadano isključen, pa mjerni programi daju iste brojeve kao prije.
@@ -503,34 +502,70 @@ ispred prozora (`Outflow`). Kanal je zadano isključen, pa mjerni programi daju 
 
 **Provjera: `smoke_gpu_duct`** (`--celija`, `--koraci`, `--sve da`, `--uglovi`, `--profil`). Sva vrata i prozori su zatvoreni. PC-1, put `fragment`, 900 koraka po 1/30 s, prosjek druge polovine:
 
-| Mreža, režim, pritisak | Kroz odvod, m³/s | Kroz svjež zrak, m³/s | Razlika |
+| Mreža, režim (pritisak kao u prozoru) | Kroz odvod, m³/s | Kroz svjež zrak, m³/s | Razlika |
 | :--- | ---: | ---: | ---: |
-| 0,1 m, kruženje, multigrid 1 ciklus (prozor) | 0,4917 | -0,4964 | 0,94 % |
-| 0,1 m, kruženje, multigrid 8 ciklusa | 0,4936 | -0,4936 | 0,01 % |
-| 0,1 m, kruženje, SOR 6 iteracija | 0,4780 | -0,5318 | **11 %** |
-| 0,1 m, kruženje, SOR 40 iteracija | 0,4955 | -0,4986 | 0,64 % |
-| 0,1 m, odvod napolje, multigrid 1 ciklus | 0,5167 | -0,5282 | 2,21 % |
-| 0,067 m, kruženje, multigrid 2 ciklusa (prozor) | 0,4784 | -0,4786 | 0,05 % |
-| 0,067 m, odvod napolje, multigrid 2 ciklusa | 0,4902 | -0,4890 | 0,26 % |
+| 0,1 m, kruženje | 1,8783 | -1,8793 | 0,05 % |
+| 0,1 m, odvod napolje | 1,8706 | -1,8617 | 0,48 % |
+| 0,067 m, kruženje | 1,8870 | -1,8858 | 0,06 % |
+| 0,067 m, odvod napolje | 1,8868 | -1,8859 | 0,05 % |
 
 | Dim poslije 900 koraka, 0,1 m (zbir gustine) | Kuhinja | Dnevna | Ostava | Izašlo ukupno |
 | :--- | ---: | ---: | ---: | ---: |
 | bez kanala | 74 454 | 0 | 0 | – |
-| kruženje | 54 714 | 0 | 10 350 | 0 |
-| odvod napolje | 53 813 | 0 | 0 | 13 987 |
+| kruženje | 34 672 | 0 | 34 030 | 0 |
+| odvod napolje | 34 730 | 0 | 0 | 45 957 |
 
-- **Granica je 5 %** (naš izbor) za razliku i za mirni dio kanala, bar 1 m od rešetki i krajeva ventilatora. Tamo je protok na svakom presjeku isti do na 0,02 %. Na krajevima ventilatora, gdje sila naglo počinje, odstupa do 6 %, i više ciklusa to ne popravlja.
-- **Zašto prosjek:** u jednom trenutku se dva kanala razlikuju i do 12 %, jer se zrak u sobama vrtloži.
-- **SOR sa 6 iteracija nije dovoljan** za dug, uzak kanal. Zgrada s kanalom treba ostati na multigridu.
-- **Dim koji izađe se ne vraća:** kroz svjež zrak ga uđe 0,04 % onoga što je izašlo, iako su otvori 2 m jedan od drugog.
-- **U kuhinji** oba režima za 30 s ostave skoro isto dima; razlika je gdje završi ostatak: u ostavi ili vani.
+- **Granica je 5 %** (naš izbor) za razliku i za mirni dio kanala, bar 1 m od rešetki i krajeva ventilatora. Na samim krajevima ventilatora, gdje sila naglo počinje, protok odstupa do 5 %.
+- **SOR sa 6 iteracija nije dovoljan** za dug, uzak kanal: u koraku 1 (sa starim ventilatorom) razlika je bila 11 %, s 40 iteracija 0,64 %. Zgrada s kanalom treba ostati na multigridu. S novim ventilatorom SOR nije mjeren.
+- **Dim koji izađe se skoro ne vraća:** 0,19 % onoga što je izašlo, iako su otvori 2 m jedan od drugog.
+- **U kuhinji** oba režima ostave isto dima, jer iz nje izvlače isto zraka; razlika je gdje dim završi.
+- **Mlaz vani** udari u kraj mreže, 1 m iza zida, pa se na slici raširi u krug. To je granica mreže, ne fizika.
 
 **Zašto je usis pod plafonom.** Prva verzija je imala rešetku u dnu kanala, na 2,2 m. Dim je pod plafonom, pa je kanal vukao skoro čist zrak: za 30 s je napolje izašlo 45 umjesto oko 14 000.
+
+### Ventilator i trenje (korak 2)
+
+**Šta je to.** Pravi ventilator gura jače kad je protok mali, a otpor kanala raste s kvadratom brzine. Protok se ustali tamo gdje su jednaki; to je radna tačka. Brzinu više ne biramo mi, nego je rezultat.
+
+| Šta | Formula | Izvor |
+| :--- | :--- | :--- |
+| Ventilator | Δp = Δp₀ (1 − (Q/Qmax)²), Q ograničen na [0, Qmax] | FDS User Guide, „Fan Curves“; `hvac.f90`, `UPDATE_FAN` |
+| Trenje | Δp = ½ (f L / D) ρ u² | FDS Technical Reference Guide 6.9.1 (NIST SP 1018-1), jedn. 11.3 i 11.8 |
+| f | Zigrang–Sylvester za Colebrookovu jednačinu | isto, jedn. 11.9 |
+
+| Vrijednost | Izvor |
+| :--- | :--- |
+| Qmax = 2,088 m³/s, ρ = 1,204 kg/m³ | list ventilatora Systemair MUB 042 500EV, 230 V (kućište 0,69 m) |
+| Δp₀ = 511 Pa | očitano s krive u istom listu; parabola od stvarne krive odstupa najviše 43 Pa |
+| hrapavost 0,09 mm | ASHRAE, pocinčani lim (iz sekundarnog izvora; original nije provjeren). S 0,15 mm protok se mijenja za manje od 0,1 % |
+| ν = 1,506·10⁻⁵ m²/s | tabela zraka na 20 °C |
+
+**Kako je povezano.** `buildingDuctAir` opiše oba kanala, a `GpuSolver::ducts()` ih da shaderu `shaders/ducts.glsl`, koji je dio sila (`forces.glsl`, varijanta `DUCTS`). GPU ništa ne šalje nazad procesoru. Bez kanala se koristi stari shader, pa su
+brojevi isti. Ulaze i izlaze kanala ne dodajemo kao gubitak, jer ih mreža već računa.
+
+- **Trenje** se računa po ćeliji, implicitno.
+- **Ventilator** gura sve svoje ćelije isto, prema prosječnoj brzini presjeka 1 m ispred sebe. Kad je protok čitao iz svoje sredine, greška pritiska je bila 12 do 21 %: tamo mreža talasa, a 1 % greške u Q je oko 8 Pa.
+- **Sila je na 2 m, a ne na 1 m.** Zrak se pomjeri prije nego što se pritisak riješi, pa se izgubi oko dt²·a/L sile (a = ubrzanje, L = dužina): na 1 m je izmjereno 11 do 12 %, na 2 m oko 2 %.
+- **Pojačanje vrtloga je u kanalima ugašeno.** To je umjetna sila i gura i duž kanala: gubitak je s njom bio 0,62 umjesto 0,46 Pa/m.
+
+**Provjera** (`smoke_gpu_duct`, tačke 1 i 3; granice 5 % i 10 % su naš izbor):
+
+| | 0,1 m | 0,067 m |
+| :--- | ---: | ---: |
+| Pritisak preko ventilatora, odvod: izmjeren / po krivoj | 98,5 / 100,9 Pa | 91,5 / 93,7 Pa |
+| Pritisak preko ventilatora, kruženje: izmjeren / po krivoj | 95,4 / 97,5 Pa | 91,9 / 93,6 Pa |
+| Trenje: izmjereno / po formuli | 0,456 / 0,452 Pa/m | 0,464 / 0,460 Pa/m |
+| Protok u odvodu: simulacija / ručni račun | 1,871 / 1,941 m³/s | 1,887 / 1,941 m³/s |
+
+Trenje je razlika između kanala s trenjem i istog kanala bez trenja, i to u p + ρ⟨u²⟩: sam pritisak se mijenja i zato što se brzina iza ventilatora izravnava. Ručni račun ima samo trenje, ulaze (K = 0,5) i izlaze (K = 1,0; ASHRAE 1-1 i 2-1), bez
+skretanja kod rešetki, pa je njegov protok 3 do 4 % veći.
+
+**Šta model nema:** gustina zraka u kanalu je stalna (FDS pritisak ventilatora množi s gustinom vrućeg dima), a ugašen ventilator ne pruža otpor. Uticaj na brzinu koraka nije mjeren (korak 5).
 
 ### Zrak kroz uglove prepreka (D44)
 
 **Problem.** U odvodu je izlazilo 14 do 16 % više zraka nego što ulazi, i s više ciklusa pritiska. Ćelija zida na uglu ima zrak s dvije strane, a pravilo za zidove (OBSTACLES.md, odjeljak 4) uzme prosjek onoga što svaka strana traži. Zbog toga brzina
-na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, gdje zrak usisava, to je oko 0,075 od 0,5 m³/s.
+na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, gdje zrak usisava, to je oko 0,075 od 0,5 m³/s (mjereno sa starim ventilatorom, kao i 14 do 16 %).
 
 **Rješenje.** Svaka komponenta brzine se uzima samo od susjeda po toj osi (`shaders/solid_rule.glsl`, varijanta `CORNERS_BY_AXIS`). Tada je protok kroz svako lice zida tačno nula (izmjereno po dijelovima zgrade).
 
@@ -538,5 +573,5 @@ na licu te ćelije nije nula i zrak prolazi kroz ugao. Na oštroj ivici kanala, 
 
 ### Zgrada na 0,067 m je bila nestabilna
 
-S jednim ciklusom multigrida brzina zraka je do 30. koraka skočila na 31 m/s umjesto oko 7, i **bez kanala**; s kanalom na 77 m/s. S dva ciklusa je mirno (1 200 koraka, najviše 7,9 m/s), pa prozor na toj mreži sada sam uzme 2 ciklusa
+S jednim ciklusom multigrida brzina zraka je do 30. koraka skočila na 31 m/s umjesto oko 7, i **bez kanala**; s kanalom na 77 m/s. S dva ciklusa je mirno (1 200 koraka, najviše 7,9 m/s, sa starim ventilatorom), pa prozor na toj mreži sada sam uzme 2 ciklusa
 (`buildingCycles`). Uzrok nije ispitan. Mreža od 0,1 m nije imala grešku, a mjerenja na finijoj mreži (GPU-018) koriste SOR, pa ih ovo ne dira.

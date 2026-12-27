@@ -33,6 +33,7 @@ void SmokeSolver::step(float dt) {
     gpu_->gap()           = settings.gap;
     gpu_->fanJet()        = settings.fanJet;
     gpu_->setCornersByAxis(settings.cornersByAxis);
+    gpu_->ducts()         = settings.ducts;
     gpu_->sourceShape()   = settings.sourcesAsSpheres ? gpu::SourceShape::Sphere : gpu::SourceShape::Fire;
     settings.sourceCount  = 1 + std::clamp(params().extraSourceCount, 0, kMaxSources - 1);
     gpu_->step(dt);

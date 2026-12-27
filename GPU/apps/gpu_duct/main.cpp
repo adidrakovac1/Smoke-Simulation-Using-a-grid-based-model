@@ -2,15 +2,17 @@
 //
 //   smoke_gpu_duct [--celija 0.1] [--koraci 900] [--sve da|ne] [--uglovi da|ne] [--profil da|ne]
 //
-// Every door and window is closed and nothing burns; a SmokeFan inside the supply duct moves the air. Air is incompressible,
+// Every door and window is closed and nothing burns; the fan in the duct for the smoke moves the air. Air is incompressible,
 // so what goes through one section of a duct must go through every other one, and come back through the return duct:
 //   1. flow: the same in all sections between two grilles, and supply = return, as the mean of the second half of the steps.
 //      --sve da repeats it for several pressure solvers: a narrow, long duct asks more of them than a room;
 //   2. one duct alone (the return is closed): a sealed room cannot take in air, so almost no flow;
 //   3. exhaust, the flaps to the outside open and the store closed: the same rule, what leaves the building comes in;
+//      In 1 and 3 also the pressure along that duct: over the fan it must rise as the fan's curve says for this flow, and in the
+//      straight part the air must lose the momentum that Darcy and Weisbach say; and the flow next to the one that a calculation by hand gives;
 //   4. geometry: the cells of the ducts, no hole in the sheet metal except the open grilles;
-//   5. smoke: going round it reaches the closed store, without ducts it does not; with the exhaust it leaves the building,
-//      less of it stays in the kitchen and none is in the store. None ever leaks into the living room that the ducts pass
+//   5. smoke: going round it reaches the closed store, without ducts it does not; with the exhaust it leaves the building
+//      and none is in the store. Both leave less in the kitchen than there is without ducts. None ever leaks into the living room that the ducts pass
 //      through. Also: how much of the smoke that leaves comes back in with the fresh air.
 //
 // Exit codes: 0 = OK, 1 = a wrong result, 2 = no OpenGL context.
@@ -59,16 +61,15 @@ smoke::ObstacleGrid sealedBuilding(const smoke::GridSize& grid, const Ventilatio
     return o;
 }
 
-// The parameters of the building window; fan = the one in the duct.
-smoke::SmokeParams parameters(const smoke::GridSize& grid, bool fire, bool fan) {
+// The parameters of the building window, without the fans in the rooms.
+smoke::SmokeParams parameters(const smoke::GridSize& grid, bool fire) {
     BuildingState state;
     state.sources = {fire, false, false};
     smoke::SmokeParams p;
     buildingParams(state, grid, p);
     p.dt = kDt;
     p.source.temperatureRate = 10.0f;  // as in the window (D37)
-    p.fanCount = fan ? 1 : 0;
-    p.fans[0]  = buildingDuctFan(grid);
+    p.fanCount = 0;
     return p;
 }
 
@@ -96,6 +97,48 @@ double flowAt(const std::vector<float>& u, const smoke::GridSize& g, const Duct&
             sum += 0.5 * (double(u[4 * c]) + u[4 * (c + 1)]);
         }
     return sum * h * h * h;  // cells/s -> m/s, times the face
+}
+
+// Mean pressure in section i of the duct, Pa.
+double pressureAt(const std::vector<float>& p, const smoke::GridSize& g, const Duct& d, int i) {
+    const float h = kBuildingBoxSize.x / static_cast<float>(g.nx);
+    double sum = 0.0;
+    int    count = 0;
+    for (int k = cellAt(d.lo.z, kBuildingBoxMin.z, h); k < cellAt(d.hi.z, kBuildingBoxMin.z, h); ++k)
+        for (int j = cellAt(d.lo.y, kBuildingBoxMin.y, h); j < cellAt(d.hi.y, kBuildingBoxMin.y, h); ++j, ++count)
+            sum += double(p[static_cast<std::size_t>(i) + static_cast<std::size_t>(g.nx + 2) *
+                            (static_cast<std::size_t>(j) + static_cast<std::size_t>(g.ny + 2) * static_cast<std::size_t>(k))]);
+    return sum / count * double(smoke::gpu::kAirDensity) * double(h) * double(h) / double(kDt);
+}
+
+// Momentum that the air carries through section i of the duct per second and square metre, Pa: density * mean(u^2).
+double momentumAt(const std::vector<float>& u, const smoke::GridSize& g, const Duct& d, int i) {
+    const float h = kBuildingBoxSize.x / static_cast<float>(g.nx);
+    double sum = 0.0;
+    int    count = 0;
+    for (int k = cellAt(d.lo.z, kBuildingBoxMin.z, h); k < cellAt(d.hi.z, kBuildingBoxMin.z, h); ++k)
+        for (int j = cellAt(d.lo.y, kBuildingBoxMin.y, h); j < cellAt(d.hi.y, kBuildingBoxMin.y, h); ++j, ++count) {
+            const double v = double(h) * double(u[4 * (static_cast<std::size_t>(i) + static_cast<std::size_t>(g.nx + 2) *
+                                                       (static_cast<std::size_t>(j) + static_cast<std::size_t>(g.ny + 2) * static_cast<std::size_t>(k)))]);
+            sum += v * v;
+        }
+    return sum / count * double(smoke::gpu::kAirDensity);
+}
+
+// The straight line closest to the pressure between a and b (metres along x).
+struct Line {
+    double slope = 0.0, atZero = 0.0;
+    double at(double x) const { return atZero + slope * x; }
+};
+Line line(const smoke::GridSize& g, const std::vector<double>& pascal, float a, float b) {
+    const float h = kBuildingBoxSize.x / static_cast<float>(g.nx);
+    double n = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    for (int i = cellAt(a, kBuildingBoxMin.x, h); i < cellAt(b, kBuildingBoxMin.x, h); ++i) {
+        const double x = double(kBuildingBoxMin.x) + (i - 0.5) * double(h), y = pascal[static_cast<std::size_t>(i)];
+        n += 1.0; sx += x; sy += y; sxx += x * x; sxy += x * y;
+    }
+    const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+    return {slope, (sy - slope * sx) / n};
 }
 
 struct Flow {
@@ -143,14 +186,20 @@ struct Result {
     // projection of a collocated grid leaves some divergence (GPU/README.md, section 13).
     Flow   supply, supplyAll, back, backAll;
     double speed = 0.0;  // m/s, mean over the section of the supply duct
+    double rise = 0.0;  // Pa over the fan
+    // Per metre in the straight part after it: fall of the pressure, and of  p + density * mean(u^2)  (Pa/m). The second one is the
+    // friction alone: the pressure also changes because the profile of the flow evens out behind the fan.
+    double fall = 0.0, lost = 0.0;
     double difference() const { return std::fabs(supply.mean + back.mean) / std::fabs(supply.mean); }
 };
 
 constexpr float kQuiet = 1.0f;
-constexpr float kFanAt = -3.0f, kFanReach = 1.0f;  // metres, x of the fan in the supply duct
 
-Result run(const smoke::GridSize& grid, const Ventilation& v, const Method& m, const Options& o) {
-    GpuSolver solver(grid, parameters(grid, false, true));
+Result run(const smoke::GridSize& grid, const Ventilation& v, const Method& m, const Options& o, bool friction = true) {
+    GpuSolver solver(grid, parameters(grid, false));
+    solver.ducts() = buildingDuctAir(v, grid);
+    if (!friction)
+        for (smoke::gpu::DuctAir& d : solver.ducts()) d.diameter = 1.0e9f;  // f L / D = 0
     choose(solver, m);
     solver.setCornersByAxis(o.corners);
     solver.setObstacles(sealedBuilding(grid, v));
@@ -158,27 +207,80 @@ Result run(const smoke::GridSize& grid, const Ventilation& v, const Method& m, c
     const int     moments = std::max(1, o.steps / 2 / kEvery);
     const Duct &  d = buildingDucts()[0], &e = buildingDucts()[1];
     Sections      supply(grid, d, v.outside), back(grid, e, v.outside);
-    std::vector<float> u;
+    std::vector<float>  u, p;
+    std::vector<double> pascal(static_cast<std::size_t>(grid.nx + 2), 0.0), momentum = pascal;
     for (int s = 1; s <= o.steps; ++s) {
         solver.step(kDt);
         if ((o.steps - s) % kEvery != 0 || (o.steps - s) / kEvery >= moments) continue;
         solver.downloadVelocity(u);
         supply.add(u, grid, d, moments);
         back.add(u, grid, e, moments);
+        solver.downloadPressure(p);
+        for (int i = 1; i <= grid.nx; ++i) {
+            pascal[static_cast<std::size_t>(i)] += pressureAt(p, grid, d, i) / moments;
+            momentum[static_cast<std::size_t>(i)] += momentumAt(u, grid, d, i) / moments;
+        }
     }
     if (o.profile) {
         std::printf("    %s, odvod:\n", m.name);
         supply.print(grid);
+        for (float x = -7.9f; x < d.hi.x; x += 0.5f)
+            std::printf("      x = %6.2f m   p = %8.3f Pa   srednje u^2 / (srednje u)^2 = %.3f\n", double(x), pascal[static_cast<std::size_t>(cellAt(x, kBuildingBoxMin.x, kBuildingBoxSize.x / float(grid.nx)))],
+                        momentum[static_cast<std::size_t>(cellAt(x, kBuildingBoxMin.x, kBuildingBoxSize.x / float(grid.nx)))] / double(smoke::gpu::kAirDensity) /
+                            std::pow(supply.between(grid, -100.0f, 100.0f).mean / double((d.hi.y - d.lo.y) * (d.hi.z - d.lo.z)), 2.0));
         std::printf("    %s, svjez zrak:\n", m.name);
         back.print(grid);
     }
     Result r;
-    r.supply    = supply.between(grid, kFanAt + kFanReach + kQuiet, (v.outside ? d.hi.x : d.grilles.back().from) - kQuiet);
+    r.supply    = supply.between(grid, kDuctFanTo + kQuiet, (v.outside ? d.hi.x : d.grilles.back().from) - kQuiet);
     r.supplyAll = supply.between(grid, -100.0f, 100.0f);
     r.back      = back.between(grid, e.grilles.front().to + kQuiet, (v.outside ? e.hi.x : e.grilles.back().from) - kQuiet);
     r.backAll   = back.between(grid, -100.0f, 100.0f);
     r.speed     = r.supply.mean / double((d.hi.y - d.lo.y) * (d.hi.z - d.lo.z));
+    const float end = (v.outside ? d.hi.x : d.grilles.back().from) - kQuiet;
+    const Line after = line(grid, pascal, kDuctFanTo + kQuiet, end), before = line(grid, pascal, d.lo.x + 2.0f, kDuctFanFrom - kQuiet);
+    const double middle = 0.5 * double(kDuctFanFrom + kDuctFanTo);  // both lines carried on to here: the friction inside the fan drops out
+    r.rise     = after.at(middle) - before.at(middle);
+    r.fall     = -after.slope;
+    r.lost     = r.fall - line(grid, momentum, kDuctFanTo + kQuiet, end).slope;
     return r;
+}
+
+// The formulas of shaders/ducts.glsl once more, in double: what the numbers of the simulation are compared with.
+double fanPressure(double flow) { return double(kDuctFanPressure) * (1.0 - flow * flow / double(kDuctFanFlow * kDuctFanFlow)); }
+double frictionPerMetre(double speed, double diameter) {
+    const double re = speed * diameter / double(smoke::gpu::kAirViscosity), r = double(kDuctRoughness) / diameter / 3.7;
+    const double root = -2.0 * std::log10(r - 4.518 / re * std::log10(6.9 / re + std::pow(r, 1.11)));
+    return 0.5 * double(smoke::gpu::kAirDensity) * speed * speed / (root * root * diameter);
+}
+
+// By hand: the flow at which the fan gives just what both ducts take: friction, and at each duct an entry with a sharp edge
+// (K = 0.5) and an exit (K = 1.0), ASHRAE fittings 1-1 and 2-1. The turns at the grilles and the rooms are left out.
+double flowByHand(const Ventilation& v) {
+    double low = 0.01, high = double(kDuctFanFlow);
+    for (int n = 0; n < 60; ++n) {
+        const double q = 0.5 * (low + high);
+        double needed = 0.0;
+        for (const Duct& d : buildingDucts()) {
+            const double height = double(d.hi.y - d.lo.y), width = double(d.hi.z - d.lo.z), speed = q / (height * width);
+            const double from = 0.5 * double(d.grilles[0].from + d.grilles[0].to);
+            const double to   = v.outside ? double(d.hi.x) : 0.5 * double(d.grilles[2].from + d.grilles[2].to);
+            needed += (to - from) * frictionPerMetre(speed, 2.0 * height * width / (height + width)) + 1.5 * 0.5 * double(smoke::gpu::kAirDensity) * speed * speed;
+        }
+        (needed < fanPressure(q) ? low : high) = q;
+    }
+    return low;
+}
+
+bool checkPressure(const Result& r, const Ventilation& v) {
+    const Duct&  d = buildingDucts()[0];
+    const double diameter = 2.0 * double(d.hi.y - d.lo.y) * double(d.hi.z - d.lo.z) / double(d.hi.y - d.lo.y + d.hi.z - d.lo.z);
+    const double curve = fanPressure(r.supply.mean), friction = frictionPerMetre(r.speed, diameter), byHand = flowByHand(v);
+    const bool ok = std::fabs(r.rise - curve) < 0.05 * curve;
+    std::printf("   ventilator: %.1f Pa, po krivoj %.1f Pa  %s\n   ravni dio: impuls opada %.3f Pa/m, trenje po formuli %.3f Pa/m (sam pritisak %.3f)\n", r.rise, curve,
+                ok ? "OK" : "NIJE PROSLO", r.lost, friction, r.fall);
+    std::printf("   protok %.4f m3/s, rucni racun %.4f m3/s (samo poredjenje)\n", r.supply.mean, byHand);
+    return ok;
 }
 
 bool checkFlow(const smoke::GridSize& grid, const Options& o) {
@@ -208,6 +310,7 @@ bool checkFlow(const smoke::GridSize& grid, const Options& o) {
     };
     const bool ok = good(window);
     std::printf("   prvi red: %s (granica %.0f %% za razliku i mirni dio)\n", ok ? "OK" : "NIJE PROSLO", 100.0 * kLimit);
+    const bool pressure = checkPressure(window, both);
     Ventilation one = both;
     one.open[1] = {false, false, false};
     const Result r = run(grid, one, methods[0], o);
@@ -219,7 +322,15 @@ bool checkFlow(const smoke::GridSize& grid, const Options& o) {
     const Result out = run(grid, exhaust, methods[0], o);
     std::printf("3. odvod napolje: izlazi %.4f, ulazi %.4f m3/s, razlika %.2f %%, raspon %.2f %% i %.2f %%  %s\n", out.supply.mean, -out.back.mean,
                 100.0 * out.difference(), 100.0 * out.supply.spread(), 100.0 * out.back.spread(), good(out) ? "OK" : "NIJE PROSLO");
-    return ok && small && good(out);
+    const bool pressureOut = checkPressure(out, exhaust);
+    // What the grid itself takes from the air is in both runs, so the difference is the friction of the formula.
+    const Result smooth   = run(grid, exhaust, methods[0], o, false);
+    const double diameter = double(buildingDucts()[0].hi.y - buildingDucts()[0].lo.y);  // a square
+    const double measured = out.lost - smooth.lost, expected = frictionPerMetre(out.speed, diameter);
+    const bool   friction = std::fabs(measured - expected) < 0.1 * expected && out.supply.mean < smooth.supply.mean;
+    std::printf("   isti kanal bez trenja: %.4f m3/s, impuls opada %.3f Pa/m; razlika = trenje %.3f Pa/m, po formuli %.3f Pa/m  %s\n", smooth.supply.mean, smooth.lost,
+                measured, expected, friction ? "OK (granica 10 %)" : "NIJE PROSLO");
+    return pressureOut && friction && ok && pressure && small && good(out);
 }
 
 // Walks through the air from inside each duct: with closed grilles it must stay inside, with open ones it must come out
@@ -323,7 +434,8 @@ bool checkSmoke(const smoke::GridSize& grid, const Options& o) {
         Ventilation v;
         v.on = n > 0;
         v.setExhaust(n == 2);
-        GpuSolver solver(grid, parameters(grid, true, v.on));
+        GpuSolver solver(grid, parameters(grid, true));
+        solver.ducts() = buildingDuctAir(v, grid);
         choose(solver, {"", PressureMethod::Multigrid, buildingCycles(grid)});
         solver.setCornersByAxis(o.corners);
         solver.setObstacles(sealedBuilding(grid, v));
@@ -344,7 +456,7 @@ bool checkSmoke(const smoke::GridSize& grid, const Options& o) {
     const auto& [none, round, out] = rooms;
     const double nothing = 1e-9 * none[0];  // the noise of rounding is some 1e-19
     const bool ok = round[2] > nothing && none[2] <= nothing && round[1] <= nothing && out[1] <= nothing && out[2] <= nothing && out[3] > nothing &&
-                    round[3] <= nothing && passed[0] > 0.0 && out[0] < round[0];
+                    round[3] <= nothing && passed[0] > 0.0 && round[0] < none[0] && out[0] < none[0];  // the kitchen gives the same air away in both modes
     std::printf("   %s\n", ok ? "OK" : "NIJE PROSLO");
     return ok;
 }

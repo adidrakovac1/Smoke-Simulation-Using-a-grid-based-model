@@ -8,6 +8,7 @@
 #include "smoke/Obstacles.h"
 #include "smoke/SmokeParams.h"
 #include "smoke/StepTimings.h"
+#include "smokegpu/DuctAir.h"
 #include "smokegpu/GpuPath.h"
 #include "smokegpu/FanJet.h"
 #include "smokegpu/Gap.h"
@@ -76,6 +77,8 @@ public:
     SourceShape& sourceShape();
     Gap& gap();  ///< used only where setObstacles found gap cells
     FanJet& fanJet();
+    /// Friction and fans of ventilation ducts, at most kMaxDucts (more are ignored). Empty (default) = none. May be changed between any two steps.
+    std::vector<DuctAir>& ducts();
     /// Solves the pressure equation of the last step once more, from p = 0, with these parameters, and measures the
     /// time and the remaining error. The state of the simulation does not change. For smoke_gpu_pressure.
     PressureMeasurement measurePressure(const SmokeParams& params, const PressureSettings& settings);
@@ -106,6 +109,8 @@ public:
     /// Copies the velocity to host memory, for tests (slow): x, y, z and one unused number per cell, in cells/s, with the
     /// ghost layer: cell (i, j, k) is number i + (nx + 2) * (j + (ny + 2) * k).
     void downloadVelocity(std::vector<float>& out) const;
+    /// The same for the pressure of the last step, one number per cell. In Pa it is  p * kAirDensity * h^2 / dt  (h = cell size in m).
+    void downloadPressure(std::vector<float>& out) const;
     /// Copies all fields to host memory and computes the same numbers as the CPU solver. Slow, on demand.
     Diagnostics diagnostics() const;
 

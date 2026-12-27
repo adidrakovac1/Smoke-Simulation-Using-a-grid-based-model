@@ -1,0 +1,28 @@
+#pragma once
+
+#include <array>
+
+namespace smoke::gpu {
+
+/// The air inside one straight duct along x: friction on its walls and, if it has one, its fan (D43, shaders/ducts.glsl;
+/// the sources of the formulas are in GPU/README.md, section 13). The walls themselves are ordinary solid cells.
+struct DuctAir {
+    std::array<int, 3> first{1, 1, 1}, last{0, 0, 0};  ///< cells of the air inside, both included
+    float cellSize  = 0.1f;   ///< metres
+    float diameter  = 1.0f;   ///< metres: the hydraulic diameter, 4 * area / perimeter
+    float roughness = 0.0f;   ///< metres; 0 = smooth walls, which still have friction
+
+    // The fan pushes the cells from fanFirst to fanLast (along x) with  p = fanPressure * (1 - (Q / fanFlow)^2).
+    int   fanFirst = 1, fanLast = 0;  ///< no cells = no fan
+    int   flowAt = 1;                 ///< the fan reads its flow Q between the cells flowAt and flowAt + 1, away from its own ends:
+                                      ///< the flow is uneven by some percent there, and 1 % of Q can be 10 % of the pressure
+    float fanDirection = 1.0f;        ///< +1 = along +x, -1 = along -x
+    float fanPressure  = 0.0f;        ///< Pa, with no flow
+    float fanFlow      = 1.0f;        ///< m^3/s, with no resistance
+};
+
+inline constexpr int   kMaxDucts     = 4;
+inline constexpr float kAirDensity   = 1.204f;     ///< kg/m^3, 20 degrees C: the data sheet of the fan
+inline constexpr float kAirViscosity = 1.506e-5f;  ///< m^2/s, kinematic, 20 degrees C
+
+} // namespace smoke::gpu
