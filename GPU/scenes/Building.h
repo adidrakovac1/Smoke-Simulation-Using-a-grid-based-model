@@ -91,7 +91,7 @@ struct Ventilation {
     /// Per duct and grille, true = open. The living room is only passed through at the start.
     std::array<std::array<bool, 3>, 2> open{{{true, false, true}, {true, false, true}}};
     bool outside = false;  ///< both flaps are open
-    bool fan     = true;   ///< the fan in the duct for the smoke, buildingDuctAir(); stands still while the dampers are closed
+    bool fan     = true;   ///< the fans in the ducts, buildingDuctAir(); they stand still while the dampers are closed
     Damper damper = Damper::Automatic;  ///< of both ducts
     bool tripped  = false;              ///< a fusible link has melted; set to false to open the dampers again
 
@@ -113,6 +113,9 @@ inline constexpr float kDuctFanPressure = 511.0f;  ///< Pa
 /// Where it pushes, metres along x. Longer than the real fan (0.7 m): the air moves with the force of a step before the pressure is
 /// solved, and so a part of the push is lost, about  dt^2 * acceleration / length  (GPU/README.md, section 13).
 inline constexpr float kDuctFanFrom = -3.0f, kDuctFanTo = -1.0f;
+/// With the exhaust a second, equal fan in the duct for fresh air blows towards the kitchen. Without it hot smoke also leaves through that
+/// duct when the doors are open: the kitchen then takes its air through the door, and nothing holds the smoke back (smoke_gpu_duct, 8).
+inline constexpr float kFreshFanFrom = 1.0f, kFreshFanTo = 3.0f;
 inline constexpr float kDuctRoughness = 0.00009f;  ///< metres, galvanized steel
 /// The cells of the two fusible links, for GpuSolver::setProbes(): under the ceiling of each duct, right before the damper on the
 /// side of the kitchen. Empty while the ventilation is off.
@@ -123,7 +126,7 @@ float buildingCelsius(float temperature, const SmokeParams& params, const GridSi
 /// Melts the fusible links when one of these temperatures (degrees C) is too high. One is enough for both dampers: through the
 /// other duct the smoke would go on. True when the dampers have just closed: the obstacles must be made again.
 bool updateBuildingDampers(Ventilation& ventilation, const std::vector<float>& fuseCelsius);
-/// Friction in both ducts and the fan, for GpuSolver::ducts(). Empty while the ventilation is off.
+/// Friction in both ducts and the fans, for GpuSolver::ducts(). Empty while the ventilation is off.
 std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const GridSize& grid);
 
 /// Everything that can change while the scene runs.

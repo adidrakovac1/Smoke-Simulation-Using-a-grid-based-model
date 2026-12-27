@@ -259,10 +259,11 @@ std::vector<gpu::DuctAir> buildingDuctAir(const Ventilation& ventilation, const 
         a.cellSize  = h;
         a.diameter  = 2.0f * height * width / (height + width);
         a.roughness = kDuctRoughness;
-        if (n == 0 && ventilation.fan && !ventilation.dampersClosed()) {
-            a.fanFirst     = cells(kDuctFanFrom, kBuildingBoxMin.x) + 1;
-            a.fanLast      = cells(kDuctFanTo, kBuildingBoxMin.x);
-            a.flowAt       = cells(kDuctFanFrom - 1.0f, kBuildingBoxMin.x);  // 1 m before the fan
+        if (ventilation.fan && !ventilation.dampersClosed() && (n == 0 || ventilation.outside)) {
+            const float from = n == 0 ? kDuctFanFrom : kFreshFanFrom, to = n == 0 ? kDuctFanTo : kFreshFanTo;
+            a.fanFirst     = cells(from, kBuildingBoxMin.x) + 1;
+            a.fanLast      = cells(to, kBuildingBoxMin.x);
+            a.flowAt       = cells(d.flow > 0 ? from - 1.0f : to + 1.0f, kBuildingBoxMin.x);  // 1 m before the fan
             a.fanDirection = static_cast<float>(d.flow);
             a.fanPressure  = kDuctFanPressure;
             a.fanFlow      = kDuctFanFlow;

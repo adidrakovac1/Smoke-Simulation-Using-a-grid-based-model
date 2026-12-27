@@ -189,7 +189,7 @@ void BuildingScene::DrawVentilation() {
     }
     ImGui::Checkbox("Ventilator u kanalu", &v.fan);  // read by Step
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Systemair MUB 042: najvise %.2f m3/s bez otpora, %.0f Pa bez protoka.", double(kDuctFanFlow), double(kDuctFanPressure));
+        ImGui::SetTooltip("Systemair MUB 042: najvise %.2f m3/s bez otpora, %.0f Pa bez protoka.\nU odvodu radi jos jedan isti u kanalu za svjez zrak, da dim ne izlazi i tuda.", double(kDuctFanFlow), double(kDuctFanPressure));
     ImGui::Text("Zaklopke u zidu kuhinje");
     constexpr std::pair<Damper, const char*> kDampers[] = {{Damper::Open, "Otvorene"}, {Damper::Closed, "Zatvorene"}, {Damper::Automatic, "Automatske"}};
     for (const auto& [damper, name] : kDampers) {

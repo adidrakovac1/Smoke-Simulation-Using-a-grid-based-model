@@ -562,6 +562,21 @@ skretanja kod rešetki, pa je njegov protok 3 do 4 % veći.
 
 **Šta model nema:** gustina zraka u kanalu je stalna (FDS pritisak ventilatora množi s gustinom vrućeg dima), a ugašen ventilator ne pruža otpor. Uticaj na brzinu koraka nije mjeren (korak 5).
 
+### Drugi ventilator, u kanalu za svježi zrak
+
+**Zašto.** Adi je u prozoru, u odvodu, vidio dim i na otvoru za svježi zrak. Taj kanal nije imao svoj ventilator: s otvorenim vratima kuhinja uzima zrak kroz njih, pa je kroz kanal ulazilo samo oko 0,14 m³/s.
+
+**Šta je dodano.** U odvodu još jedan isti ventilator (`kFreshFanFrom`, `kFreshFanTo`) gura zrak kroz taj kanal prema kuhinji. U kruženju ne radi.
+
+| Otvorena vrata, 900 koraka, 0,1 m, Mac (`--samo vrata`) | Kroz svjež zrak ulazi | Dim izašao odvodom | Dim izašao kroz svjež zrak |
+| :--- | ---: | ---: | ---: |
+| bez drugog ventilatora | 0,135 m³/s | 57 927 | 0 |
+| s njim | 1,953 m³/s | 44 600 | 0 |
+
+- **Uzrok nije potvrđen.** Dim na tom otvoru nije ponovljen: ni s otvorenim vratima, ni s ventilatorima u sobama, ni s ugašenim ventilatorom u kanalu, ni poslije prelaska s kruženja. Postavke tog prozora nisu bile vidljive.
+- Odvodom je u ovom pokretanju izašlo manje dima nego bez drugog ventilatora. Uzrok nije ispitan.
+- **Nije ponovo pokrenuto s dva ventilatora:** provjere 1 do 7. Brojevi za odvod napolje u ostalim tabelama su s jednim.
+
 ### Hlađenje i zaklopke (korak 3)
 
 **Hlađenje** (`shaders/duct_cooling.glsl`). Dim uz hladan lim gubi toplotu: dT/dt = −k (T − T_amb), k = 4h / (ρ c_p D). Koeficijent h je po Dittus–Boelteru za hlađenje, h D / λ = 0,023 Re^0,8 Pr^0,3 (Re > 10 000), a svojstva zraka su iz tabele
@@ -591,7 +606,7 @@ lim ostaje na sobnoj temperaturi (po procjeni bi se lim od 1 mm zagrijao za oko 
 - **Sa zadanom vatrom osigurač je na granici praga.** Na 0,1 m se zatvorio poslije 3,1 s (73 °C), u prozoru poslije 4,4 s, a na 0,067 m za 30 s nije: najviše 69 °C. Test zato koristi dvostruku toplotu. Ko želi gledati kako dim kruži, bira
   `Otvorene`.
 - **Poslije zatvaranja** količina dima iza zaklopki se mijenja za nekoliko procenata gore i dole (0,1 m: 1 091 → 1 168), iako kroz njih ništa ne prolazi: advekcija ne čuva količinu tačno.
-- `--samo protok|geometrija|dim|zaklopke` pokreće samo jedan dio.
+- `--samo protok|geometrija|dim|zaklopke|vrata` pokreće samo jedan dio.
 
 ### Zrak kroz uglove prepreka (D44)
 
